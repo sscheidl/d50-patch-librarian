@@ -5,6 +5,7 @@
 #include <taureon/core/transfer/TransferEngine.hpp>
 
 #include <algorithm>
+#include <map>
 #include <utility>
 
 namespace d50::midi {
@@ -115,6 +116,45 @@ private:
     bool closed_{};
 };
 
+// The engine assembles the frames but reports only where they end. This adds in which
+// input they began, as far as it matters: before or after the latest own message.
+class FrameReader {
+public:
+    struct Frame {
+        taureon::sysex::SysExFrame frame;
+        std::uint64_t began;  // exact unless the frame was open when an own message left;
+                              // then the last input before that message
+    };
+
+    void message_sent(const std::uint64_t next_arrival) { boundary_ = next_arrival; }
+
+    [[nodiscard]] std::vector<Frame> read(const Mailbox::Received& received) {
+        if (boundary_ && received.arrival >= *boundary_) {
+            note_open_frames();
+            boundary_.reset();
+        }
+        std::vector<Frame> frames;
+        for (auto& frame : capture_.consume(received.event)) {
+            // The first frame that ends after the message is the one that was open.
+            const auto open = open_since_.extract(frame.group);
+            frames.push_back({std::move(frame), open ? open.mapped() : received.arrival});
+        }
+        last_read_ = received.arrival;
+        return frames;
+    }
+
+private:
+    void note_open_frames() {
+        auto copy = capture_;  // finish() is the engine's only view of unfinished frames
+        for (const auto& frame : copy.finish()) open_since_.try_emplace(frame.group, last_read_);
+    }
+
+    taureon::sysex::SysExCaptureSession capture_;
+    std::optional<std::uint64_t> boundary_;
+    std::uint64_t last_read_{};
+    std::map<std::optional<std::uint8_t>, std::uint64_t> open_since_;  // by UMP group, none for MIDI 1
+};
+
 Status check_route(const Route& route, const engine::MidiDirection direction) {
     if (!engine::is_valid(route) || route.direction != direction) {
         return Error{ErrorCode::invalid_route, direction == engine::MidiDirection::input
@@ -192,7 +232,7 @@ public:
             native.push_back(std::move(message).value());
         }
         result.report = PreviewReport{transfer(*connection, std::move(native), request.delay, result)};
-        static_cast<void>(mailbox_->wait(mailbox_->now() + final_port_settle));
+        mailbox_->wait(mailbox_->now() + final_port_settle);
         finish(*connection, result);
         return result;
     }
@@ -291,7 +331,8 @@ private:
         for (;;) {
             const auto now = mailbox_->now();
             if (now >= limit || mailbox_->cancelled() || mailbox_->loss()) break;
-            const auto events = mailbox_->wait(std::min(limit, now + flush_quiet_time));
+            mailbox_->wait(std::min(limit, now + flush_quiet_time));
+            const auto events = mailbox_->take();
             if (events.empty()) break;
             discarded += events.size();
         }
@@ -320,54 +361,43 @@ private:
         session.check_total_limit(mailbox_->now());
     }
 
-    // Sends everything the session has queued. A failed send ends the session, which may
-    // queue one last RJC; if that fails too, the line is gone and there is nothing to add.
-    void send_pending(protocol::Session& session, Connection& connection) {
-        bool failed_before = false;
-        for (;;) {
-            enforce_limits(session);
-            const auto frame = session.take_outgoing();
-            if (!frame) return;
-            const auto next_arrival = mailbox_->next_arrival();
-            const auto sent = connection.send(*frame);
-            if (sent) {
-                session.on_message_sent(next_arrival, mailbox_->now());
-            } else if (!std::exchange(failed_before, true)) {
-                session.on_send_failed(sent.error());
-            } else {
-                observer_.log("Auch das Abbruchsignal (RJC) konnte nicht gesendet werden");
-            }
-        }
-    }
-
+    // Judges everything that has arrived before the next own message leaves, and sends
+    // at most one message in between: an RJC that is already here must stop the next block.
     void drive(protocol::Session& session, Connection& connection) {
-        taureon::sysex::SysExCaptureSession capture;
+        FrameReader reader;
         session.start(mailbox_->now());
-        send_pending(session, connection);
-        publish(session);
         while (!session.finished()) {
-            const auto events = mailbox_->wait(session.deadline());
-            enforce_limits(session);
-            for (const auto& received : events) {
-                deliver(session, connection, capture, received);
+            if (!session.has_outgoing()) mailbox_->wait(session.deadline());
+            // Read before taking the input, so that no input from before `now` is missed.
+            const auto now = mailbox_->now();
+            for (const auto& received : mailbox_->take()) {
+                for (const auto& [frame, began] : reader.read(received)) {
+                    if (frame.status == taureon::sysex::SysExFrameStatus::complete && !frame.affected_by_data_loss) {
+                        session.on_frame(frame.bytes, began, received.time);
+                    } else {
+                        session.on_damaged_frame(frame.bytes, began, received.time);
+                    }
+                }
             }
-            session.on_deadline(mailbox_->now());
-            send_pending(session, connection);
+            enforce_limits(session);
+            session.on_deadline(now);
+            if (const auto message = session.take_outgoing()) send(session, connection, reader, *message);
             publish(session);
         }
     }
 
-    void deliver(protocol::Session& session, Connection& connection, taureon::sysex::SysExCaptureSession& capture,
-                 const Mailbox::Received& received) {
-        for (const auto& frame : capture.consume(received.event)) {
-            const auto now = mailbox_->now();
-            if (frame.status == taureon::sysex::SysExFrameStatus::complete && !frame.affected_by_data_loss) {
-                session.on_frame(frame.bytes, received.arrival, now);
-            } else {
-                session.on_damaged_frame(frame.bytes, received.arrival, now);
-            }
-            // Each answer leaves before the next frame is judged.
-            send_pending(session, connection);
+    // A failed send ends the session, which may queue one last RJC. If that fails too, the
+    // line is gone and there is nothing to add.
+    void send(protocol::Session& session, Connection& connection, FrameReader& reader, const ByteVector& message) {
+        const auto next_arrival = mailbox_->next_arrival();
+        const auto sent = connection.send(message);
+        if (sent) {
+            reader.message_sent(next_arrival);
+            session.on_message_sent(next_arrival, mailbox_->now());
+        } else if (!session.error()) {
+            session.on_send_failed(sent.error());
+        } else {
+            observer_.log("Auch das Abbruchsignal (RJC) konnte nicht gesendet werden");
         }
     }
 

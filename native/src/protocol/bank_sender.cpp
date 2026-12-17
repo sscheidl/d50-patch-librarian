@@ -26,9 +26,9 @@ void BankSender::handle_sent(const TimePoint now) {
     expect_answer(now, limits_.response_timeout);
 }
 
-void BankSender::handle(const D50Message& message, const TimePoint now) {
+void BankSender::handle(const D50Message& message, const TimePoint arrived) {
     switch (message.command) {
-    case Command::acknowledge: return acknowledge(now);
+    case Command::acknowledge: return acknowledge(arrived);
     case Command::communication_error:
         if (!awaiting_answer_) {
             return fail({ErrorCode::device_error, "Der D-50 meldet nach der letzten Bestätigung einen Fehler (ERR)"},
@@ -42,7 +42,7 @@ void BankSender::handle(const D50Message& message, const TimePoint now) {
     }
 }
 
-void BankSender::acknowledge(const TimePoint now) {
+void BankSender::acknowledge(const TimePoint arrived) {
     // ACK carries no number. A surplus one would confirm a block the D-50 never saw.
     if (!awaiting_answer_) {
         return fail({ErrorCode::protocol_violation, "Der D-50 hat eine Nachricht mehr bestätigt als gesendet wurde"},
@@ -59,8 +59,7 @@ void BankSender::acknowledge(const TimePoint now) {
         return send_current();
     }
     log("Alle Blöcke und das Ende der Übertragung wurden bestätigt");
-    settling_ = true;
-    expect_answer(now, limits_.settle);
+    settle(arrived);
 }
 
 void BankSender::retry() {
@@ -79,7 +78,7 @@ void BankSender::handle_damaged(std::optional<Command>, TimePoint) {
 }
 
 void BankSender::handle_timeout(TimePoint) {
-    if (settling_) {
+    if (settling()) {
         memory_ = DeviceMemory::acknowledged;
         return succeed();
     }

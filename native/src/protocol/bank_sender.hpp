@@ -23,8 +23,8 @@ public:
     [[nodiscard]] DeviceMemory device_memory() const noexcept { return memory_; }
 
 private:
-    void handle(const D50Message& message, TimePoint now) override;
-    void handle_damaged(std::optional<Command> command, TimePoint now) override;
+    void handle(const D50Message& message, TimePoint arrived) override;
+    void handle_damaged(std::optional<Command> command, TimePoint arrived) override;
     void handle_sent(TimePoint now) override;
     void handle_sending() override;
     void handle_timeout(TimePoint now) override;
@@ -33,14 +33,13 @@ private:
         return current_ > 0 && current_ + 1 < messages_.size();
     }
     void send_current() { send(messages_[current_]); }
-    void acknowledge(TimePoint now);
+    void acknowledge(TimePoint arrived);
     void retry();
 
     std::vector<ByteVector> messages_;  // the whole conversation in order
     std::size_t current_{};
     bool awaiting_answer_{};
     bool retried_{};  // the current message was already repeated once
-    bool settling_{};
     DeviceMemory memory_{DeviceMemory::untouched};
 };
 

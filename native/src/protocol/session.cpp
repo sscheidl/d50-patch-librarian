@@ -22,41 +22,49 @@ bool Session::is_for_this_device(const std::span<const std::uint8_t> frame) cons
            frame[2] == device_.value() && frame[3] == d50_model_id;
 }
 
-// A message that arrived before the awaited exchange began cannot be its answer.
-// RJC is none: from the first own message on it ends the communication at any time.
-bool Session::arrived_too_early(const std::optional<Command> command, const std::uint64_t arrival) {
-    if (command == Command::rejection && first_answer_ && arrival >= *first_answer_) return false;
-    if (next_answer_ && arrival >= *next_answer_) return false;
-    if (!next_answer_ && outgoing_.empty()) return false;
-    ignore("traf vor der eigenen Nachricht ein");
+bool Session::counts(const std::optional<Command> command, const std::uint64_t began, const TimePoint arrived) {
+    // RJC is no answer: from the first own message on it ends the communication at any time.
+    const bool rejection = command == Command::rejection;
+    const auto& earliest = rejection ? first_answer_ : next_answer_;
+    // While an own message still waits to be sent, nothing can be its answer.
+    const bool awaiting_own_message = has_outgoing() && !(rejection && first_answer_);
+    if (awaiting_own_message || (earliest && began < *earliest)) {
+        ignore("begann vor der eigenen Nachricht");
+        return false;
+    }
+    // An answer after its deadline is none, even if nobody has looked at the clock since.
+    if (!rejection && !settling_ && arrived >= step_deadline_) {
+        on_deadline(arrived);
+        return false;
+    }
     return true;
 }
 
-void Session::on_frame(const std::span<const std::uint8_t> frame, const std::uint64_t arrival, const TimePoint now) {
+void Session::on_frame(const std::span<const std::uint8_t> frame, const std::uint64_t began, const TimePoint arrived) {
     if (finished_) return;
     if (!is_for_this_device(frame)) return ignore("anderes Gerät, Modell oder andere Device ID");
     if (std::equal(frame.begin(), frame.end(), last_sent_.begin(), last_sent_.end()) &&
         command_of(frame) != Command::acknowledge) {
         return ignore("Echo der eigenen Nachricht");
     }
-    if (arrived_too_early(command_of(frame), arrival)) return;
+    if (!counts(command_of(frame), began, arrived)) return;
     const auto message = parse_d50_message(frame);
     if (!message) {
         ++statistics_.damaged_frames;
         log("Beschädigte Nachricht: " + message.error().describe());
-        return handle_damaged(command_of(frame), now);
+        return handle_damaged(command_of(frame), arrived);
     }
-    handle(message.value(), now);
+    handle(message.value(), arrived);
 }
 
-void Session::on_damaged_frame(const std::span<const std::uint8_t> fragment, const std::uint64_t arrival,
-                               const TimePoint now) {
+void Session::on_damaged_frame(const std::span<const std::uint8_t> fragment, const std::uint64_t began,
+                               const TimePoint arrived) {
     if (finished_) return;
     if (!is_for_this_device(fragment)) return ignore("unvollständige fremde Nachricht");
-    if (arrived_too_early(command_of(fragment), arrival)) return;
+    if (!counts(command_of(fragment), began, arrived)) return;
     ++statistics_.damaged_frames;
     log("Unvollständige Nachricht mit " + std::to_string(fragment.size()) + " Byte");
-    handle_damaged(command_of(fragment), now);
+    handle_damaged(command_of(fragment), arrived);
 }
 
 void Session::on_message_sent(const std::uint64_t next_arrival, const TimePoint now) {

@@ -10,7 +10,7 @@ void Mailbox::post(const taureon::midi::MidiStreamEvent& event) {
         const std::scoped_lock lock(mutex_);
         const auto arrival = next_arrival_++;
         if (lost != nullptr && lost->affects_sysex && !loss_) loss_ = lost->reason;
-        if (received_.size() < capacity) received_.push_back({event, arrival});
+        if (received_.size() < capacity) received_.push_back({event, arrival, clock_->now()});
         else if (!loss_) loss_ = taureon::midi::MidiDataLossReason::queue_overflow;
     }
     changed_.notify_one();
@@ -40,9 +40,13 @@ std::uint64_t Mailbox::next_arrival() const {
     return next_arrival_;
 }
 
-std::vector<Mailbox::Received> Mailbox::wait(const TimePoint until) {
+void Mailbox::wait(const TimePoint until) {
     std::unique_lock lock(mutex_);
     clock_->wait_until(lock, changed_, until, [this] { return cancelled_ || loss_ || !received_.empty(); });
+}
+
+std::vector<Mailbox::Received> Mailbox::take() {
+    const std::scoped_lock lock(mutex_);
     return std::exchange(received_, {});
 }
 

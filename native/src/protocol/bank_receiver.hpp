@@ -18,12 +18,12 @@ public:
     [[nodiscard]] std::optional<Bank> take_bank();
 
 private:
-    void handle(const D50Message& message, TimePoint now) override;
-    void handle_damaged(std::optional<Command> command, TimePoint now) override;
+    void handle(const D50Message& message, TimePoint arrived) override;
+    void handle_damaged(std::optional<Command> command, TimePoint arrived) override;
     void handle_sent(TimePoint now) override;
     void handle_timeout(TimePoint now) override;
 
-    void handle_request(const D50Message& message, TimePoint now);
+    void handle_request(const D50Message& message, TimePoint arrived);
     void handle_data(const D50Message& message);
     void handle_end();
     [[nodiscard]] bool count_duplicate(const std::string& what);

@@ -43,7 +43,7 @@ Das ersetzt nicht das Review durch Codex.
 ## Review durch Codex
 
 Das erste Review an `890afba` endete mit HOLD. Alle sieben Befunde sind behoben. Die Regressionstests schlugen am alten
-Code fehl und bestehen jetzt. Das Ergebnis des zweiten Reviews steht noch aus.
+Code fehl und bestehen jetzt.
 
 | Befund | Behebung | Regressionstest |
 |---|---|---|
@@ -58,6 +58,15 @@ Code fehl und bestehen jetzt. Das Ergebnis des zweiten Reviews steht noch aus.
 Dazu zwei kleine Punkte aus der Übergabe: „Speichern unter“ nennt die angelegte Sicherung, und ein altes Projekt lässt
 sich auch dann am selben Ort speichern, wenn seine Datei inzwischen fehlt.
 
+Das zweite Review an `8290ecd` bestätigte sechs Behebungen und endete wegen drei neuer Befunde erneut mit HOLD. Auch sie
+sind behoben, mit Regressionstests, die vorher fehlschlugen. Das Ergebnis des dritten Reviews steht noch aus.
+
+| Befund | Behebung | Regressionstest |
+|---|---|---|
+| R2-P1-01 Geteiltes altes ACK bestätigte den nächsten Block | der Beginn einer Nachricht entscheidet, nicht ihr Ende | `an ACK that began before a block was sent never confirms it`, `an ACK and the start of the next one in a single driver buffer are told apart` |
+| R2-P1-02 Wartendes RJC hielt den nächsten Block nicht auf | erst allen Eingang auswerten, dann höchstens eine Nachricht senden | `a rejection that is already waiting stops the next block` |
+| R2-P2-01 Verspätetes ACK umging die Antwortfrist | Zeitpunkt des Eingangs wird mitgeführt | `the answer timeout holds even if the job is late`, `an answer counts by the time it arrived` |
+
 ## Offen und bekannte Grenzen
 
 1. **Kein Hardwarenachweis.** Alle Transferfunktionen sind als experimentell gekennzeichnet.
@@ -71,7 +80,7 @@ sich auch dann am selben Ort speichern, wenn seine Datei inzwischen fehlt.
 
 ## Fortsetzung
 
-1. Zweites Review durch Codex am Commit aus dem PR. Schwerpunkte: `src/protocol`, `src/midi/jobs.cpp`,
+1. Drittes Review durch Codex am Commit aus dem PR. Schwerpunkte: `src/protocol`, `src/midi/jobs.cpp`,
    `src/application/bank_release.cpp`, `src/storage/project_document.cpp`.
 2. Manuelle Prüfung nach `TEST_PLAN.md`.
 3. Hardwaretest nach `HARDWARE_TEST_PLAN.md`, Empfang zuerst, nur mit Freigabe des Owners.

@@ -52,13 +52,14 @@ struct Statistics {
 };
 
 // Driver contract:
-// 1. start() once, then send every take_outgoing() frame before anything else and
+// 1. start() once. While has_outgoing(), do not wait: send one take_outgoing() frame and
 //    report it with on_message_sent() or on_send_failed().
-// 2. Directly before each take_outgoing() report cancellation and data loss and call
-//    check_total_limit(), so that nothing new leaves after the transfer has to end.
+// 2. Directly before each take_outgoing() pass on all input that is already there, then
+//    cancellation and data loss, and call check_total_limit(). Any of them may forbid
+//    the next message.
 // 3. Number all input from 0 in the order of arrival and pass received frames in that
 //    order. A clock cannot tell input from before and after a message apart.
-// 4. Call on_deadline() when deadline() has passed.
+// 4. Call on_deadline() when deadline() has passed and all earlier input was passed on.
 // 5. Stop when finished().
 class Session {
 public:
@@ -67,9 +68,11 @@ public:
     Session& operator=(const Session&) = delete;
 
     virtual void start(TimePoint now) = 0;
-    void on_frame(std::span<const std::uint8_t> frame, std::uint64_t arrival, TimePoint now);
+    // `began` is the number of the input that held the first byte of the frame, `arrived`
+    // the time at which its last byte came in, however late it is passed on.
+    void on_frame(std::span<const std::uint8_t> frame, std::uint64_t began, TimePoint arrived);
     // An interrupted or malformed exclusive message, as reported by the stream parser.
-    void on_damaged_frame(std::span<const std::uint8_t> fragment, std::uint64_t arrival, TimePoint now);
+    void on_damaged_frame(std::span<const std::uint8_t> fragment, std::uint64_t began, TimePoint arrived);
     // `next_arrival` is the number of the next input at the moment sending began.
     void on_message_sent(std::uint64_t next_arrival, TimePoint now);
     void on_send_failed(Error error);
@@ -78,6 +81,7 @@ public:
     void check_total_limit(TimePoint now);
     void cancel();
 
+    [[nodiscard]] bool has_outgoing() const noexcept { return !outgoing_.empty(); }
     [[nodiscard]] std::optional<ByteVector> take_outgoing();
     [[nodiscard]] bool finished() const noexcept { return finished_ && outgoing_.empty(); }
     [[nodiscard]] TimePoint deadline() const noexcept { return std::min(step_deadline_, total_deadline_); }
@@ -90,18 +94,28 @@ public:
 protected:
     Session(DeviceId device, Limits limits) : limits_(limits), device_(device) {}
 
-    virtual void handle(const D50Message& message, TimePoint now) = 0;
-    virtual void handle_damaged(std::optional<Command> command, TimePoint now) = 0;
+    virtual void handle(const D50Message& message, TimePoint arrived) = 0;
+    virtual void handle_damaged(std::optional<Command> command, TimePoint arrived) = 0;
     virtual void handle_sent(TimePoint now) = 0;
     // The driver is about to send the next message of a running transfer.
     virtual void handle_sending() {}
     virtual void handle_timeout(TimePoint now) = 0;
 
-    void send(ByteVector frame) { outgoing_.push_back(std::move(frame)); }
+    // The time for the answer starts when the message has left, see handle_sent().
+    void send(ByteVector frame) {
+        outgoing_.push_back(std::move(frame));
+        step_deadline_ = TimePoint::max();
+    }
     void send_control(Command command);
     void ignore(const std::string& reason);
     void log(std::string line);
     void expect_answer(TimePoint now, milliseconds timeout) { step_deadline_ = now + timeout; }
+    // Nothing more is expected; surplus input still counts until the session has ended.
+    void settle(TimePoint now) {
+        settling_ = true;
+        step_deadline_ = now + limits_.settle;
+    }
+    [[nodiscard]] bool settling() const noexcept { return settling_; }
     void limit_total(TimePoint now) { total_deadline_ = now + limits_.total_timeout; }
     // The peer is now part of a conversation and must be told when it ends early.
     void mark_peer_engaged() noexcept { peer_engaged_ = true; }
@@ -116,7 +130,8 @@ protected:
 
 private:
     [[nodiscard]] bool is_for_this_device(std::span<const std::uint8_t> frame) const noexcept;
-    [[nodiscard]] bool arrived_too_early(std::optional<Command> command, std::uint64_t arrival);
+    // Whether the input belongs to the current step; if not, it is dealt with here.
+    [[nodiscard]] bool counts(std::optional<Command> command, std::uint64_t began, TimePoint arrived);
 
     std::deque<ByteVector> outgoing_;
     ByteVector last_sent_;
@@ -127,6 +142,7 @@ private:
     std::optional<Error> error_;
     std::vector<std::string> log_;
     bool peer_engaged_{};
+    bool settling_{};
     bool finished_{};
 };
 

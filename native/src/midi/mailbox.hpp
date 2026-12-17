@@ -22,6 +22,7 @@ public:
     struct Received {
         taureon::midi::MidiStreamEvent event;
         std::uint64_t arrival;  // counted from 0 over everything that was posted
+        TimePoint time;         // when it was posted, not when the job reads it
     };
 
     explicit Mailbox(std::shared_ptr<Clock> clock) : clock_(std::move(clock)) {}
@@ -35,8 +36,10 @@ public:
     // The number the next event will get. Everything below it has already arrived.
     [[nodiscard]] std::uint64_t next_arrival() const;
 
-    // Waits for input, loss or cancellation, at most until `until`, and takes all input.
-    [[nodiscard]] std::vector<Received> wait(TimePoint until);
+    // Waits for input, loss or cancellation, at most until `until`.
+    void wait(TimePoint until);
+    // All input so far, without waiting.
+    [[nodiscard]] std::vector<Received> take();
     [[nodiscard]] TimePoint now() const { return clock_->now(); }
 
     // Runs `action` as soon as cancellation is requested, for as long as the guard lives.

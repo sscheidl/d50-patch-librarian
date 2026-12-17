@@ -290,6 +290,189 @@ TEST("an ACK that was already waiting never confirms the next block") {
     }
 }
 
+// An ACK cut in two, as a driver may deliver it. UMP: packets with status start and end.
+std::vector<taureon::midi::MidiStreamEvent> split_ack(const Backend backend) {
+    const auto event = [backend](auto data) {
+        taureon::midi::NativeMidiMessage message;
+        message.backend = backend;
+        message.data = std::move(data);
+        return taureon::midi::MidiStreamEvent{0, message};
+    };
+    using taureon::midi::Midi1NativeMessage;
+    using taureon::midi::UmpNativeMessage;
+    if (backend == winmm) {
+        return {event(Midi1NativeMessage{{0xF0, 0x41, 0x00, 0x14, 0x43}}), event(Midi1NativeMessage{{0xF7}})};
+    }
+    return {event(UmpNativeMessage{{0x35124100, 0}}), event(UmpNativeMessage{{0x35321443, 0}})};
+}
+
+TEST("an ACK that began before a block was sent never confirms it") {
+    for (const auto backend : {winmm, wms}) {
+        for (const auto rest_after : {1ms, 100ms}) {
+            Bench bench(backend);
+            auto& wire = *bench.wire;
+            wire.device.scripted[1] = {};
+            wire.device.scripted[2] = {};  // the first block is neither stored nor answered
+            const auto parts = split_ack(backend);
+            wire.clock->schedule(52ms, [&wire, &parts] {
+                wire.deliver(wire.device.control(0x43));
+                wire.deliver_raw(parts[0]);
+            });
+            wire.clock->schedule(52ms + rest_after, [&wire, &parts] { wire.deliver_raw(parts[1]); });
+            const auto result = bench.run(bench.send_request());
+            CHECK(code(result) == ErrorCode::timeout);
+            const auto& report = std::get<SendReport>(result.report);
+            CHECK(report.device_memory == DeviceMemory::possibly_changed);
+            CHECK_EQUAL(report.statistics.data_messages, 0);
+            CHECK_EQUAL(report.statistics.ignored_frames, 1);
+            CHECK_EQUAL(wire.sent.load(), 3);  // WSD, one block and RJC
+        }
+    }
+}
+
+TEST("an ACK and the start of the next one in a single driver buffer are told apart") {
+    Bench bench;
+    auto& wire = *bench.wire;
+    wire.device.scripted[1] = {};
+    wire.device.scripted[2] = {};
+    wire.clock->schedule(52ms, [&wire] {
+        auto bytes = wire.device.control(0x43);
+        const auto ack = bytes;
+        bytes.insert(bytes.end(), ack.begin(), ack.end() - 1);
+        wire.deliver(bytes);
+    });
+    wire.clock->schedule(53ms, [&wire] { wire.deliver(ByteVector{0xF7}); });
+    const auto result = bench.run(bench.send_request());
+    CHECK(code(result) == ErrorCode::timeout);
+    CHECK_EQUAL(std::get<SendReport>(result.report).statistics.data_messages, 0);
+}
+
+TEST("an answer in pieces counts if it began after the message was sent") {
+    for (const auto backend : {winmm, wms}) {
+        for (const bool during_send : {true, false}) {
+            Bench bench(backend);
+            auto& wire = *bench.wire;
+            const auto parts = split_ack(backend);
+            for (const int message : {1, 2, 3, 138}) wire.device.scripted[message] = {};
+            wire.on_receive = [&](const int number) {
+                if (number > 3 && number != 138) return;
+                if (number == 2 || number == 3) {  // a scripted device does not store the block
+                    const auto& frame = wire.device.received.back();
+                    std::copy(frame.begin() + 8, frame.end() - 2, wire.device.memory.begin() + (number - 2) * 256);
+                }
+                if (during_send) wire.deliver_raw(parts[0]);
+                else wire.clock->schedule(1ms, [&] { wire.deliver_raw(parts[0]); });
+                wire.clock->schedule(3ms, [&] { wire.deliver_raw(parts[1]); });
+            };
+            const auto result = bench.run(bench.send_request());
+            CHECK(!result.error);
+            CHECK_EQUAL(std::get<SendReport>(result.report).statistics.ignored_frames, 0);
+            CHECK(wire.device.memory == documented_bank().payload());
+        }
+    }
+}
+
+TEST("a rejection that is already waiting stops the next block") {
+    for (const auto backend : {winmm, wms}) {
+        for (const bool one_buffer : {true, false}) {
+            if (one_buffer && backend == wms) continue;  // one UMP event holds one message here
+            Bench bench(backend);
+            auto& wire = *bench.wire;
+            wire.device.scripted[1] = {};
+            wire.clock->schedule(52ms, [&wire, one_buffer] {
+                auto bytes = wire.device.control(0x43);
+                const auto rejection = wire.device.control(0x4F);
+                if (one_buffer) {
+                    bytes.insert(bytes.end(), rejection.begin(), rejection.end());
+                    return wire.deliver(bytes);
+                }
+                wire.deliver(bytes);
+                wire.deliver(rejection);
+            });
+            const auto result = bench.run(bench.send_request());
+            CHECK(code(result) == ErrorCode::rejected);
+            CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+            CHECK_EQUAL(wire.sent.load(), 1);  // WSD only: RJC is never answered
+            CHECK(wire.device.memory == ByteVector(bank_payload_size, 0));
+            CHECK(bench.released());
+        }
+    }
+}
+
+TEST("a foreign or invalid rejection behind an ACK does not stop the transfer") {
+    for (const auto& rejection : {ByteVector{0xF0, 0x41, 0x01, 0x14, 0x4F, 0xF7},           // other device ID
+                                  ByteVector{0xF0, 0x41, 0x00, 0x14, 0x4F, 0x00, 0xF7}}) {  // not a valid RJC
+        Bench bench;
+        auto& wire = *bench.wire;
+        wire.device.scripted[1] = {};
+        wire.clock->schedule(52ms, [&wire, rejection] {
+            wire.deliver(wire.device.control(0x43));
+            wire.deliver(rejection);
+        });
+        const auto result = bench.run(bench.send_request());
+        CHECK(!result.error);
+        CHECK(wire.device.memory == documented_bank().payload());
+    }
+}
+
+TEST("a rejection from before the first message belongs to no transfer of ours") {
+    Bench bench;
+    auto& wire = *bench.wire;
+    wire.device.scripted[1] = {};
+    wire.clock->schedule(10ms, [&wire] { wire.deliver(wire.device.control(0x4F)); });
+    wire.clock->schedule(62ms, [&wire] { wire.deliver(wire.device.control(0x43)); });
+    CHECK(!bench.run(bench.send_request()).error);
+}
+
+// What counts is when the answer arrived, not when the job got round to reading it.
+TEST("the answer timeout holds even if the job is late") {
+    struct Case {
+        Milliseconds before;  // the job is held up before the ACK arrives, or after it
+        Milliseconds after;
+        bool in_time;
+    };
+    for (const auto& [before, after, in_time] : {Case{0ms, 0ms, true}, Case{0ms, 20ms, true}, Case{4ms, 0ms, false},
+                                                 Case{3ms, 0ms, false}}) {
+        Bench bench;
+        auto& wire = *bench.wire;
+        wire.device.scripted[1] = {};
+        auto request = bench.send_request();
+        request.limits.response_timeout = 5ms;  // WSD leaves at 50 ms
+        wire.clock->schedule(52ms, [&wire, before, after] {
+            wire.clock->advance(before);
+            wire.deliver(wire.device.control(0x43));
+            wire.clock->advance(after);
+        });
+        const auto result = bench.run(request);
+        const auto& report = std::get<SendReport>(result.report);
+        if (in_time) {
+            CHECK(!result.error);
+            CHECK(wire.device.memory == documented_bank().payload());
+        } else {
+            CHECK(code(result) == ErrorCode::timeout);
+            CHECK(report.device_memory == DeviceMemory::untouched);
+            CHECK_EQUAL(wire.sent.load(), 2);  // WSD and RJC
+            CHECK(wire.device.memory == ByteVector(bank_payload_size, 0));
+        }
+    }
+}
+
+TEST("a surplus ACK or a rejection at the end counts even if the job reads it late") {
+    for (const int command : {0x43, 0x4F}) {
+        Bench bench;
+        auto& wire = *bench.wire;
+        wire.on_receive = [&wire, command](const int number) {
+            if (number != 138) return;
+            wire.clock->schedule(10ms, [&wire, command] {
+                wire.clock->advance(1s);  // far beyond the settle time
+                wire.deliver(wire.device.control(static_cast<std::uint8_t>(command)));
+            });
+        };
+        const auto result = bench.run(bench.send_request());
+        CHECK(code(result) == (command == 0x43 ? ErrorCode::protocol_violation : ErrorCode::rejected));
+    }
+}
+
 TEST("answers that arrive while the message is still being sent count") {
     Bench bench;
     bench.wire->answers_during_send = true;  // the clock does not advance at all

@@ -12,12 +12,13 @@ std::optional<Bank> BankReceiver::take_bank() {
 }
 
 void BankReceiver::handle_sent(const TimePoint now) {
-    expect_answer(now, phase_ == Phase::settling ? limits_.settle : limits_.response_timeout);
+    if (phase_ == Phase::settling) return settle(now);
+    expect_answer(now, limits_.response_timeout);
 }
 
-void BankReceiver::handle(const D50Message& message, const TimePoint now) {
+void BankReceiver::handle(const D50Message& message, const TimePoint arrived) {
     switch (message.command) {
-    case Command::want_to_send: return handle_request(message, now);
+    case Command::want_to_send: return handle_request(message, arrived);
     case Command::data_set: return handle_data(message);
     case Command::end_of_data: return handle_end();
     case Command::rejection:
@@ -27,7 +28,7 @@ void BankReceiver::handle(const D50Message& message, const TimePoint now) {
     }
 }
 
-void BankReceiver::handle_request(const D50Message& message, const TimePoint now) {
+void BankReceiver::handle_request(const D50Message& message, const TimePoint arrived) {
     mark_peer_engaged();
     const auto full_size = Address::from_linear(static_cast<std::uint32_t>(bank_payload_size));
     if (message.address != bank_start || message.size != full_size) {
@@ -42,7 +43,7 @@ void BankReceiver::handle_request(const D50Message& message, const TimePoint now
         }
         if (!count_duplicate("WSD")) return;
     } else {
-        limit_total(now);
+        limit_total(arrived);
         phase_ = Phase::receiving;
         progress_.stage = Stage::transferring;
         log("Vollständige Bank angekündigt");

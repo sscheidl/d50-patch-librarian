@@ -235,6 +235,52 @@ TEST("a rejection counts even if it arrived before the latest own message") {
     CHECK(bench.flush().empty());
 }
 
+TEST("while a block waits to be sent only a rejection counts") {
+    BankSender sender(documented_bank(), device(0));
+    Bench bench(sender);
+    bench.flush();
+    sender.on_frame(ack, bench.arrivals++, bench.now);  // queues the first block
+    REQUIRE(sender.has_outgoing());
+    for (const auto& frame : {ack, err}) sender.on_frame(frame, bench.arrivals++, bench.now);
+    CHECK(!sender.finished());
+    CHECK_EQUAL(sender.statistics().ignored_frames, 2);
+    sender.on_frame(rjc, bench.arrivals++, bench.now);
+    CHECK(!sender.has_outgoing());
+    CHECK(error_of(sender) == ErrorCode::rejected);
+    CHECK(sender.device_memory() == DeviceMemory::untouched);
+}
+
+TEST("an answer counts by the time it arrived") {
+    for (const bool in_time : {true, false}) {
+        BankSender sender(documented_bank(), device(0));
+        Bench bench(sender);
+        bench.flush();
+        const auto limit = sender.deadline();
+        sender.on_frame(ack, bench.arrivals++, in_time ? limit - 1ms : limit);
+        sender.on_deadline(limit + 1s);  // the driver is late
+        const auto sent = bench.flush();
+        REQUIRE(sent.size() == 1);
+        CHECK((sent[0] == rjc) != in_time);
+        CHECK(sender.finished() != in_time);
+        CHECK((sender.device_memory() == DeviceMemory::untouched) != in_time);
+        if (!in_time) CHECK(error_of(sender) == ErrorCode::timeout);
+    }
+
+    BankReceiver receiver(device(0));
+    Bench bench(receiver);
+    bench.receive(wsd);
+    receiver.on_frame(dump_blocks()[0], bench.arrivals++, receiver.deadline());
+    CHECK(bench.flush() == Frames{rjc});
+    CHECK(error_of(receiver) == ErrorCode::timeout);
+
+    BankSender rejected(documented_bank(), device(0));
+    Bench late(rejected);
+    late.flush();
+    rejected.on_frame(rjc, late.arrivals++, rejected.deadline() + 1ms);
+    CHECK(late.flush().empty());  // RJC is never answered, not even a late one
+    CHECK(error_of(rejected) == ErrorCode::rejected);
+}
+
 TEST("foreign, echoed and damaged input never confirms a block") {
     BankSender sender(documented_bank(), device(3));
     Bench bench(sender);
