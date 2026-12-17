@@ -24,6 +24,9 @@ public:
         QAction* preview;
         QAction* receive;
         QAction* send;
+        QAction* adopt;
+        QAction* save;
+        QAction* discard;
         QAction* cancel;
     };
 
@@ -35,7 +38,7 @@ public:
 private:
     QGroupBox* create_connection_group(QAction* test);
     QGroupBox* create_transfer_group(const Actions& actions);
-    QGroupBox* create_received_group();
+    QGroupBox* create_received_group(const Actions& actions);
     void show_routes();
     void show_state();
     void show_progress(const protocol::Progress& progress);

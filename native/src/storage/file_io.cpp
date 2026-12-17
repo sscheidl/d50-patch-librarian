@@ -10,8 +10,14 @@
 namespace d50::storage {
 namespace {
 
-// Messages name the file but not its directory, so they can be shared safely.
-Error io_error(const QString& action, const QString& path, const QString& reason) {
+// Messages name the file but not its directory, so they can be shared safely. Some of
+// Qt's own error texts contain the complete path.
+Error io_error(const QString& action, const QString& path, QString reason) {
+    const QFileInfo info(path);
+    for (const auto& directory : {info.path() + u'/', info.absolutePath() + u'/'}) {
+        reason.remove(directory, Qt::CaseInsensitive);
+        reason.remove(QDir::toNativeSeparators(directory), Qt::CaseInsensitive);
+    }
     return {ErrorCode::io_error,
             QStringLiteral("%1 „%2“: %3").arg(action, QFileInfo(path).fileName(), reason).toStdString()};
 }

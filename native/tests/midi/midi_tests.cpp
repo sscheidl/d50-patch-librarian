@@ -175,6 +175,14 @@ TEST("opening ports for a test sends nothing") {
     CHECK(bench.released());
 }
 
+TEST("a port test fails if a port cannot be closed") {
+    Bench bench;
+    bench.wire->close_error = MidiError{MidiErrorCode::close_failure, "busy", {}, std::nullopt};
+    const auto result = bench.run(TestPorts{bench.input(), bench.output()});
+    CHECK(code(result) == ErrorCode::transport_error);
+    CHECK(!std::holds_alternative<PortsTested>(result.report));
+}
+
 TEST("input buffered before the job is discarded") {
     Bench bench;
     for (const int delay : {1, 20, 60}) {

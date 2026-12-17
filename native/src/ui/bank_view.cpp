@@ -3,6 +3,7 @@
 #include "ui/presentation.hpp"
 #include "ui/theme.hpp"
 
+#include <QCoreApplication>
 #include <QHeaderView>
 #include <QMimeData>
 #include <QPainter>
@@ -15,8 +16,10 @@ namespace {
 using application::ReverbStatus;
 using application::SlotList;
 
+// Slot numbers mean nothing in another running instance, so the type names the process.
 const QString& slot_mime_type() {
-    static const auto type = QStringLiteral("application/x-d50-librarian-slots");
+    static const auto type =
+        QStringLiteral("application/x-d50-librarian-slots-%1").arg(QCoreApplication::applicationPid());
     return type;
 }
 

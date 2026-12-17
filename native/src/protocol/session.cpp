@@ -23,7 +23,9 @@ bool Session::is_for_this_device(const std::span<const std::uint8_t> frame) cons
 }
 
 // A message that arrived before the awaited exchange began cannot be its answer.
-bool Session::arrived_too_early(const TimePoint received_at) {
+// RJC is none: from the first own message on it ends the communication at any time.
+bool Session::arrived_too_early(const std::optional<Command> command, const TimePoint received_at) {
+    if (command == Command::rejection && first_send_started_ && received_at >= *first_send_started_) return false;
     if (last_send_started_ && received_at >= *last_send_started_) return false;
     if (!last_send_started_ && outgoing_.empty()) return false;
     ignore("traf vor der eigenen Nachricht ein");
@@ -37,7 +39,7 @@ void Session::on_frame(const std::span<const std::uint8_t> frame, const TimePoin
         command_of(frame) != Command::acknowledge) {
         return ignore("Echo der eigenen Nachricht");
     }
-    if (arrived_too_early(received_at)) return;
+    if (arrived_too_early(command_of(frame), received_at)) return;
     const auto message = parse_d50_message(frame);
     if (!message) {
         ++statistics_.damaged_frames;
@@ -51,7 +53,7 @@ void Session::on_damaged_frame(const std::span<const std::uint8_t> fragment, con
                                const TimePoint now) {
     if (finished_) return;
     if (!is_for_this_device(fragment)) return ignore("unvollständige fremde Nachricht");
-    if (arrived_too_early(received_at)) return;
+    if (arrived_too_early(command_of(fragment), received_at)) return;
     ++statistics_.damaged_frames;
     log("Unvollständige Nachricht mit " + std::to_string(fragment.size()) + " Byte");
     handle_damaged(command_of(fragment), now);
@@ -59,6 +61,7 @@ void Session::on_damaged_frame(const std::span<const std::uint8_t> fragment, con
 
 void Session::on_message_sent(const TimePoint started_at, const TimePoint now) {
     last_send_started_ = started_at;
+    if (!first_send_started_) first_send_started_ = started_at;
     peer_engaged_ = true;
     if (!finished_) handle_sent(now);
 }

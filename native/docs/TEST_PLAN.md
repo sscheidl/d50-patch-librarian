@@ -32,6 +32,6 @@ Alle Testdaten sind erzeugt. Es sind keine fremden Klangbänke enthalten.
 1. Portablen Ordner auf einem Windows ohne Qt und ohne Visual Studio starten.
 2. Fenster bei 100, 150 und 200 % Skalierung und auf zwei Monitoren mit verschiedener Skalierung prüfen.
 3. Bank öffnen, Patches ziehen, umbenennen, rückgängig machen, speichern, schließen, erneut öffnen.
-4. Dateien und Ordner aus dem Explorer auf das Fenster ziehen.
+4. Eine `.syx`- und eine `.d50proj`-Datei im Explorer auf die EXE ziehen.
 5. Nur mit der Tastatur arbeiten; Screenreader-Namen der MIDI-Felder prüfen.
 6. Speichern in einen schreibgeschützten Ordner versuchen. Die Bank muss ungespeichert, aber erhalten bleiben.

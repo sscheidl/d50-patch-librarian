@@ -11,6 +11,8 @@
 
 namespace d50::ui {
 
+[[nodiscard]] QString endpoint_text(const midi::Endpoint& endpoint);
+
 // MIDI workflows of the main window. Starts jobs only on an explicit user action and
 // allows one at a time, no matter whether it comes from a button, menu or shortcut.
 class MidiController final : public QObject {
@@ -43,10 +45,10 @@ public:
     // The received bank is kept apart until the user decides.
     bool adopt_received_bank();
     bool save_received_bank();
-    bool discard_received_bank();
+    bool discard_received_bank();  // asks first; true if none is left
 
-    // False while a job runs or if the user wants to keep a received bank.
-    [[nodiscard]] bool may_close();
+    // Tells the user and returns false while a job runs.
+    [[nodiscard]] bool confirm_idle();
 
 Q_SIGNALS:
     void routes_changed();
@@ -60,6 +62,7 @@ private:
 
     bool start(Task task, midi::JobRequest request, const QString& status);
     bool require_routes(bool receive);
+    [[nodiscard]] QString route_text(const midi::Route& route) const;
     void poll();
     void finish(midi::JobResult result);
     void finish_list(const midi::JobResult& result);

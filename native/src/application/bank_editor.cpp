@@ -73,7 +73,7 @@ BankEditor::BankEditor(BankProject project) { open_project(std::move(project), t
 
 void BankEditor::open_project(BankProject project, const bool saved) {
     history_.clear();
-    history_.push_back({std::move(project), ++last_revision_, {}});
+    history_.push_back({std::move(project), ++last_revision_, ++last_document_, {}});
     position_ = 0;
     saved_revision_ = saved ? std::optional(last_revision_) : std::nullopt;
 }
@@ -101,17 +101,20 @@ Status BankEditor::change(std::string description, const std::function<Status(Ba
     if (auto result = operation(project); !result) return result;
     if (project == current().project) return ok();
     history_.resize(position_ + 1);
-    history_.push_back({std::move(project), ++last_revision_, std::move(description)});
+    history_.push_back({std::move(project), ++last_revision_, current().document, std::move(description)});
     if (history_.size() > undo_limit + 1) history_.erase(history_.begin());
     position_ = history_.size() - 1;
     return ok();
 }
 
 Status BankEditor::adopt(BankProject project, std::string description) {
-    return change(std::move(description), [&project](BankProject& target) {
+    const auto before = revision();
+    const auto status = change(std::move(description), [&project](BankProject& target) {
         target = std::move(project);
         return ok();
     });
+    if (revision() != before) history_[position_].document = ++last_document_;
+    return status;
 }
 
 Status BankEditor::set_label(std::string label) {

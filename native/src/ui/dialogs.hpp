@@ -59,7 +59,7 @@ class BankSendDialog final : public QDialog {
     Q_OBJECT
 
 public:
-    BankSendDialog(const QString& bank, const QString& device, QWidget* parent = nullptr);
+    explicit BankSendDialog(const BankSendTarget& target, QWidget* parent = nullptr);
 };
 
 class DialogPrompts final : public UserPrompts {
@@ -68,7 +68,7 @@ public:
 
     [[nodiscard]] SaveChoice ask_save_changes(const QString& document) override;
     [[nodiscard]] bool confirm(const QString& title, const QString& message, const QString& accept) override;
-    [[nodiscard]] bool confirm_bank_send(const QString& bank, const QString& device) override;
+    [[nodiscard]] bool confirm_bank_send(const BankSendTarget& target) override;
     [[nodiscard]] std::optional<QString> ask_text(const QString& title, const QString& label,
                                                   const QString& initial) override;
     [[nodiscard]] std::optional<QString> ask_patch_name(const QString& initial) override;

@@ -9,7 +9,7 @@ geprüft. Vor dem ersten Einsatz am echten Gerät gilt der [Hardware-Testplan](d
 ## Funktionen
 
 - Bänke, Einzelpatches, Patchordner und Projekte (`.d50proj`, auch aus Python 0.2.1 und 0.4.2) öffnen
-- 64 Slots ordnen: ziehen, tauschen, kopieren, duplizieren, sortieren, leeren, nachrücken; 100 Schritte rückgängig
+- 64 Slots ordnen: ziehen, tauschen, kopieren, duplizieren, sortieren, leeren, nachrücken; 200 Schritte rückgängig
 - Namen, Kategorie, Bewertung und Notizen je Patch
 - Reverbs 17–32 mit den Patches verfolgen. Fehlt der ursprüngliche Reverb oder weicht er ab, wird das angezeigt und
   sperrt Vollexport und Senden, bis es geklärt ist

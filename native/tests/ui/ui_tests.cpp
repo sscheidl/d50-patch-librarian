@@ -8,6 +8,7 @@
 #include "ui/midi_controller.hpp"
 #include "ui/midi_panel.hpp"
 #include "ui/presentation.hpp"
+#include "ui/project_panel.hpp"
 #include "ui/theme.hpp"
 #include "ui/stub_prompts.hpp"
 
@@ -243,6 +244,39 @@ private Q_SLOTS:
         QCOMPARE(panel->findChild<QLineEdit*>()->text(), QString());
     }
 
+    void pending_details_survive_other_changes() {
+        Desk desk;
+        auto* panel = desk.window->findChild<DetailsPanel*>();
+        auto* notes = panel->findChild<QPlainTextEdit*>();
+        auto* project_panel = desk.window->findChild<ProjectPanel*>();
+        auto* label = project_panel->findChild<QLineEdit*>();
+        auto* device = project_panel->findChild<QComboBox*>();
+        desk.window->bank_view().select_slots({0});
+
+        notes->insertPlainText(u"eins"_s);
+        label->selectAll();
+        QTest::keyClicks(label, u"Neuer Name"_s);
+        Q_EMIT label->editingFinished();
+        QCOMPARE(desk.project().slots[0]->notes, std::string("eins"));
+        QCOMPARE(desk.project().label, std::string("Neuer Name"));
+
+        notes->moveCursor(QTextCursor::End);
+        notes->insertPlainText(u" zwei"_s);
+        device->setCurrentIndex(3);
+        Q_EMIT device->activated(3);
+        QCOMPARE(desk.project().slots[0]->notes, std::string("eins zwei"));
+        QCOMPARE(desk.project().device_id.value(), std::uint8_t{3});
+
+        // Both fields pending when a command runs.
+        notes->moveCursor(QTextCursor::End);
+        notes->insertPlainText(u" drei"_s);
+        label->selectAll();
+        QTest::keyClicks(label, u"Letzter Name"_s);
+        desk.action(u"Alle auswählen"_s)->trigger();
+        QCOMPARE(desk.project().slots[0]->notes, std::string("eins zwei drei"));
+        QCOMPARE(desk.project().label, std::string("Letzter Name"));
+    }
+
     void several_patches_share_only_edited_details() {
         Desk desk;
         auto& controller = desk.window->controller();
@@ -476,6 +510,7 @@ private Q_SLOTS:
         QCOMPARE(desk.prompts->send_questions, 1);
         QCOMPARE(desk.wire->opened.load(), 0);
 
+        QCOMPARE(desk.prompts->send_target.transmit_port, u"Simulated D-50"_s);
         desk.prompts->accept = true;
         QVERIFY(desk.window->midi().send_bank());
         QVERIFY(desk.window->midi().busy());
@@ -533,6 +568,12 @@ private Q_SLOTS:
         QVERIFY(!desk.window->close());
         QVERIFY(midi.has_received_bank());
 
+        // Agreeing to drop it counts only if the window really closes.
+        desk.prompts->accept = true;
+        desk.prompts->save_choice = SaveChoice::cancel;
+        QVERIFY(!desk.window->close());
+        QVERIFY(midi.has_received_bank());
+
         QVERIFY(midi.adopt_received_bank());
         QVERIFY(!midi.has_received_bank());
         QCOMPARE(desk.project().occupied_count(), 64U);
@@ -577,7 +618,7 @@ private Q_SLOTS:
     }
 
     void the_send_dialog_demands_every_condition() {
-        BankSendDialog dialog(u"Bank"_s, u"00h"_s);
+        BankSendDialog dialog({u"Bank"_s, u"00h"_s, u"Eingang"_s, u"Ausgang"_s});
         const auto boxes = dialog.findChildren<QCheckBox*>();
         QCOMPARE(boxes.size(), 3);
         QPushButton* send = nullptr;

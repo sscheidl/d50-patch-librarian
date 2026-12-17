@@ -108,10 +108,11 @@ protected:
 
 private:
     [[nodiscard]] bool is_for_this_device(std::span<const std::uint8_t> frame) const noexcept;
-    [[nodiscard]] bool arrived_too_early(TimePoint received_at);
+    [[nodiscard]] bool arrived_too_early(std::optional<Command> command, TimePoint received_at);
 
     std::deque<ByteVector> outgoing_;
     ByteVector last_sent_;
+    std::optional<TimePoint> first_send_started_;
     std::optional<TimePoint> last_send_started_;
     TimePoint step_deadline_{TimePoint::max()};
     TimePoint total_deadline_{TimePoint::max()};

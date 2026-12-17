@@ -163,8 +163,8 @@ public:
         JobResult result;
         const auto connection = connect(request.receive, request.transmit, result);
         if (!connection) return result;
-        finish(*connection, result);
-        result.report = PortsTested{};
+        result.error = finish(*connection, result);  // here a port that stays open is the finding
+        if (!result.error) result.report = PortsTested{};
         return result;
     }
 
@@ -235,7 +235,7 @@ private:
     }
 
     // A result that is already certain stays valid if only closing fails.
-    void finish(Connection& connection, JobResult& result) {
+    std::optional<Error> finish(Connection& connection, JobResult& result) {
         const auto closed = connection.close();
         const auto counts = connection.transport().diagnostics();
         observer_.log("Port geschlossen. Gesendet: " + std::to_string(counts.transmitted_messages) +
@@ -243,7 +243,9 @@ private:
                       ", verworfen: " + std::to_string(counts.dropped_events));
         if (!closed) {
             result.warnings.push_back("Der MIDI-Port wurde nicht sauber geschlossen. " + closed.error().message);
+            return closed.error();
         }
+        return std::nullopt;
     }
 
     std::size_t transfer(Connection& connection, std::vector<engine::NativeMidiMessage> messages,

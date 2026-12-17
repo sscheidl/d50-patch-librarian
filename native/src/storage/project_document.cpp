@@ -9,6 +9,8 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 
+#include <algorithm>
+
 namespace d50::storage {
 namespace {
 
@@ -46,15 +48,12 @@ void ProjectDocument::create(const QString& label) {
     BankProject project;
     if (const auto trimmed = label.trimmed(); !trimmed.isEmpty()) project.label = trimmed.toStdString();
     editor_.open_project(std::move(project), true);
-    path_.clear();
-    needs_backup_ = false;
+    files_.clear();
 }
 
-Status ProjectDocument::adopt(application::BankProject project, const QString& description) {
-    if (const auto status = editor_.adopt(std::move(project), description.toStdString()); !status) return status;
-    path_.clear();
-    needs_backup_ = false;
-    return ok();
+ProjectDocument::File ProjectDocument::file() const {
+    const auto found = files_.find(editor_.document());
+    return found == files_.end() ? File{} : found->second;
 }
 
 Result<OpenReport> ProjectDocument::open(const QString& path) {
@@ -70,8 +69,7 @@ Result<OpenReport> ProjectDocument::open_project(const QString& path) {
     if (!loaded) return loaded.error();
     auto result = std::move(loaded).value();
     editor_.open_project(std::move(result.project), true);
-    path_ = path;
-    needs_backup_ = result.needs_backup;
+    files_ = {{editor_.document(), {path, result.needs_backup}}};
     return OpenReport{QStringLiteral("Projekt geöffnet: %1").arg(QFileInfo(path).fileName()), result.notes};
 }
 
@@ -96,29 +94,36 @@ Result<OpenReport> ProjectDocument::open_sysex(const QString& path) {
         report.summary = QStringLiteral("Einzelpatch geöffnet: %1").arg(name);
     }
     // A SysEx file is a source, not the document: saving creates a new project file.
-    path_.clear();
-    needs_backup_ = false;
+    files_.clear();
     return report;
 }
 
 Result<QString> ProjectDocument::save() {
-    if (path_.isEmpty()) return Error{ErrorCode::io_error, "Das Projekt hat noch keinen Dateinamen"};
-    return save_as(path_, Overwrite::confirmed);
+    if (path().isEmpty()) return Error{ErrorCode::io_error, "Das Projekt hat noch keinen Dateinamen"};
+    return save_as(path(), Overwrite::confirmed);
 }
 
 Result<QString> ProjectDocument::save_as(const QString& path, const Overwrite overwrite) {
+    const auto json = serialize_project(editor_.project());
+    if (json.size() > max_project_file_size) {
+        return Error{ErrorCode::input_too_large,
+                     "Das Projekt ist größer als 8 MiB und ließe sich nicht wieder öffnen. Bitte Notizen kürzen."};
+    }
     QString backup;
-    if (needs_backup_ && same_file(path, path_)) {
+    // Any file of this session that another release wrote, also one reached only by undo.
+    const auto original = std::find_if(files_.begin(), files_.end(), [&path](const auto& entry) {
+        return entry.second.needs_backup && same_file(path, entry.second.path);
+    });
+    if (original != files_.end()) {
         const auto created = create_backup(path);
         if (!created) return created.error();
         backup = created.value();
     }
-    const auto json = serialize_project(editor_.project());
     if (auto written = write_file({path, ByteVector(json.begin(), json.end())}, overwrite); !written) {
         return written.error();
     }
-    path_ = path;
-    needs_backup_ = false;
+    if (original != files_.end()) original->second.needs_backup = false;
+    files_[editor_.document()] = {path, false};
     editor_.mark_saved();
     return backup;
 }

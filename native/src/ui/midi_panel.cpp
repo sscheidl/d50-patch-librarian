@@ -36,14 +36,6 @@ QLabel* note(const QString& text, QWidget* parent) {
     return label;
 }
 
-QString endpoint_text(const midi::Endpoint& endpoint, const bool unique) {
-    auto name = text(endpoint.display_name);
-    if (const auto* wms = std::get_if<taureon::midi::WmsRouteIdentity>(&endpoint.identity.native)) {
-        name += MidiPanel::tr(", Gruppe %1").arg(wms->group + 1);
-    }
-    return unique ? name : MidiPanel::tr("%1 (mehrfach vorhanden, nicht nutzbar)").arg(name);
-}
-
 }  // namespace
 
 MidiPanel::MidiPanel(MidiController& controller, const Actions& actions, QWidget* parent)
@@ -64,7 +56,7 @@ MidiPanel::MidiPanel(MidiController& controller, const Actions& actions, QWidget
     progress_->setRange(0, 100);
     progress_->setAccessibleName(tr("Fortschritt der Übertragung"));
 
-    received_ = create_received_group();
+    received_ = create_received_group(actions);
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(create_connection_group(actions.test));
     layout->addWidget(create_transfer_group(actions));
@@ -156,17 +148,11 @@ QGroupBox* MidiPanel::create_transfer_group(const Actions& actions) {
     return group;
 }
 
-QGroupBox* MidiPanel::create_received_group() {
+QGroupBox* MidiPanel::create_received_group(const Actions& actions) {
     auto* group = new QGroupBox(tr("Empfangene Bank"), this);
-    auto* adopt = new QPushButton(tr("Als Arbeitsbank übernehmen"), group);
-    auto* save = new QPushButton(tr("Als SysEx speichern…"), group);
-    auto* discard = new QPushButton(tr("Verwerfen…"), group);
     auto* layout = new QHBoxLayout(group);
-    for (auto* button : {adopt, save, discard}) layout->addWidget(button);
+    for (auto* action : {actions.adopt, actions.save, actions.discard}) layout->addWidget(action_button(action, group));
     layout->addStretch(1);
-    connect(adopt, &QPushButton::clicked, &controller_, &MidiController::adopt_received_bank);
-    connect(save, &QPushButton::clicked, &controller_, &MidiController::save_received_bank);
-    connect(discard, &QPushButton::clicked, &controller_, &MidiController::discard_received_bank);
     return group;
 }
 
@@ -185,7 +171,8 @@ void MidiPanel::show_routes() {
             const auto& endpoint = endpoints[index];
             if (endpoint.identity.direction != direction) continue;
             const bool unique = controller_.is_unique(endpoint);
-            box->addItem(endpoint_text(endpoint, unique), unique ? static_cast<int>(index) : no_endpoint);
+            const auto name = endpoint_text(endpoint);
+            box->addItem(unique ? name : tr("%1 (mehrfach vorhanden, nicht nutzbar)").arg(name), unique ? static_cast<int>(index) : no_endpoint);
             if (selected == endpoint.identity) box->setCurrentIndex(box->count() - 1);
         }
         // QComboBox selects the first item by itself; a port must be an explicit choice.

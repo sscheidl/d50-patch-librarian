@@ -48,6 +48,9 @@ public:
     // Identifies the content state; undoing back to a state restores its revision.
     [[nodiscard]] std::uint64_t revision() const noexcept { return current().revision; }
 
+    // Changes when another bank is opened or adopted; undo brings the former number back.
+    [[nodiscard]] std::uint64_t document() const noexcept { return current().document; }
+
     [[nodiscard]] bool is_dirty() const noexcept { return saved_revision_ != revision(); }
     void mark_saved() noexcept { saved_revision_ = revision(); }
     // Starts a new history, for opening a file. The caller has handled unsaved changes.
@@ -94,6 +97,7 @@ private:
     struct State {
         BankProject project;
         std::uint64_t revision{};
+        std::uint64_t document{};
         std::string description;
     };
 
@@ -106,6 +110,7 @@ private:
     std::vector<State> history_;
     std::size_t position_{};
     std::uint64_t last_revision_{};
+    std::uint64_t last_document_{};
     std::optional<std::uint64_t> saved_revision_;
     std::vector<PatchSlot> clipboard_;
 };

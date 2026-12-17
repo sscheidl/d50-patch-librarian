@@ -20,6 +20,13 @@ struct BankImportChoice {
 
 // Every question a workflow may ask. Workflows depend on this interface, so tests can
 // answer deterministically and no workflow opens a modal dialog on its own.
+struct BankSendTarget {
+    QString bank;
+    QString device;
+    QString receive_port;
+    QString transmit_port;
+};
+
 class UserPrompts {
 public:
     virtual ~UserPrompts() = default;
@@ -30,7 +37,7 @@ public:
     [[nodiscard]] virtual std::optional<QString> ask_text(const QString& title, const QString& label,
                                                           const QString& initial) = 0;
     // The user must confirm backup, device state and connection one by one.
-    [[nodiscard]] virtual bool confirm_bank_send(const QString& bank, const QString& device) = 0;
+    [[nodiscard]] virtual bool confirm_bank_send(const BankSendTarget& target) = 0;
     // Validates while typing; only valid D-50 names are returned.
     [[nodiscard]] virtual std::optional<QString> ask_patch_name(const QString& initial) = 0;
 

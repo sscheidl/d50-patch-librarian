@@ -31,6 +31,12 @@ void store_route(const char* key, const std::optional<midi::Route>& route) {
 
 }  // namespace
 
+QString endpoint_text(const midi::Endpoint& endpoint) {
+    const auto name = text(endpoint.display_name);
+    const auto* wms = std::get_if<taureon::midi::WmsRouteIdentity>(&endpoint.identity.native);
+    return wms ? MidiController::tr("%1, Gruppe %2").arg(name).arg(wms->group + 1) : name;
+}
+
 MidiController::MidiController(BankController& bank, UserPrompts& prompts,
                                std::shared_ptr<const midi::TransportFactory> factory,
                                std::shared_ptr<midi::Clock> clock, QObject* parent)
@@ -105,6 +111,13 @@ bool MidiController::require_routes(const bool receive) {
     return false;
 }
 
+QString MidiController::route_text(const midi::Route& route) const {
+    for (const auto& endpoint : endpoints_) {
+        if (endpoint.identity == route) return endpoint_text(endpoint);
+    }
+    return {};
+}
+
 bool MidiController::test_ports() {
     return require_routes(true) &&
            start(Task::test, midi::TestPorts{*receive_, *transmit_}, tr("Ports werden geöffnet und geschlossen"));
@@ -129,7 +142,10 @@ bool MidiController::send_bank() {
     if (!require_routes(true)) return false;
     auto bank = bank_.release_bank(application::ReleaseTarget::hardware);
     if (!bank) return false;
-    if (!prompts_.confirm_bank_send(text(bank_.project().label), device_text(bank_.project().device_id))) return false;
+    if (!prompts_.confirm_bank_send({text(bank_.project().label), device_text(bank_.project().device_id),
+                                     route_text(*receive_), route_text(*transmit_)})) {
+        return false;
+    }
     return start(Task::send,
                  midi::SendBank{*receive_, *transmit_, bank_.project().device_id, std::move(*bank), {}},
                  tr("Bank wird an den D-50 gesendet"));
@@ -272,14 +288,12 @@ bool MidiController::discard_received_bank() {
     return true;
 }
 
-bool MidiController::may_close() {
-    if (busy()) {
-        prompts_.show_information(tr("MIDI-Vorgang läuft"),
-                                  tr("Bitte den Vorgang abwarten oder abbrechen. Danach lässt sich das Fenster "
-                                     "schließen."));
-        return false;
-    }
-    return discard_received_bank();
+bool MidiController::confirm_idle() {
+    if (!busy()) return true;
+    prompts_.show_information(tr("MIDI-Vorgang läuft"),
+                              tr("Bitte den Vorgang abwarten oder abbrechen. Danach lässt sich das Fenster "
+                                 "schließen."));
+    return false;
 }
 
 }  // namespace d50::ui

@@ -234,6 +234,59 @@ private Q_SLOTS:
         QCOMPARE(QFileInfo(create_backup(path).value()).fileName(), u"alt.backup-2.d50proj"_s);
     }
 
+    void undoing_an_adopted_bank_returns_to_its_own_file() {
+        QTemporaryDir folder;
+        const auto old_path = folder.filePath(u"alt.d50proj"_s);
+        const auto new_path = folder.filePath(u"neu.d50proj"_s);
+        QVERIFY(QFile::copy(fixture("project_v0_2_1.d50proj"), old_path));
+        const auto old_content = contents(old_path);
+
+        ProjectDocument document;
+        QVERIFY(document.open(old_path).has_value());
+        QVERIFY(document.editor().adopt(BankProject{.label = "Empfangen"}, "Empfangene Bank").has_value());
+        QVERIFY(document.path().isEmpty());
+        QVERIFY(document.save_as(new_path, Overwrite::forbidden).has_value());
+        const auto new_content = contents(new_path);
+
+        QVERIFY(document.editor().undo());
+        QCOMPARE(document.path(), old_path);
+        const auto backup = document.save();
+        QVERIFY(backup.has_value());
+        QCOMPARE(contents(backup.value()), old_content);  // still the first save over the old release's file
+        QCOMPARE(contents(new_path), new_content);
+        QVERIFY(document.editor().redo());
+        QCOMPARE(document.path(), new_path);
+    }
+
+    void messages_about_locked_files_name_no_directory() {
+        QTemporaryDir folder;
+        const auto path = folder.filePath(u"fest.syx"_s);
+        QVERIFY(write_file({path, ByteVector{1}}, Overwrite::forbidden).has_value());
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::ReadUser));
+        const auto status = write_file({path, ByteVector{2}}, Overwrite::confirmed);
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser |
+                                                QFileDevice::WriteUser));
+        QVERIFY(!status.has_value());
+        const auto message = QString::fromStdString(status.error().message);
+        QVERIFY2(message.contains(u"fest.syx"_s), qPrintable(message));
+        QVERIFY2(!message.contains(QFileInfo(folder.path()).fileName()), qPrintable(message));
+        QCOMPARE(contents(path), QByteArray("\1"));
+    }
+
+    void a_project_too_large_to_reopen_is_not_saved() {
+        QTemporaryDir folder;
+        const auto path = folder.filePath(u"gross.d50proj"_s);
+        ProjectDocument document;
+        document.create(u"Test"_s);
+        QVERIFY(document.editor().initialize({0}).has_value());
+        QVERIFY(document.save_as(path, Overwrite::forbidden).has_value());
+        const auto before = contents(path);
+        QVERIFY(document.editor().update_metadata({0}, {.notes = std::string(9 * 1024 * 1024, 'x')}).has_value());
+        QCOMPARE(document.save().error().code, ErrorCode::input_too_large);
+        QCOMPARE(contents(path), before);
+        QVERIFY(document.editor().is_dirty());
+    }
+
     void failed_save_keeps_file_and_dirty_state() {
         QTemporaryDir folder;
         ProjectDocument document;

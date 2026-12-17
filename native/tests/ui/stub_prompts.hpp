@@ -21,6 +21,7 @@ public:
 
     int save_questions{};
     int send_questions{};
+    ui::BankSendTarget send_target;
     QStringList questions;
     QStringList errors;
     QStringList notes;
@@ -33,7 +34,8 @@ public:
         questions.append(message);
         return accept;
     }
-    bool confirm_bank_send(const QString&, const QString&) override {
+    bool confirm_bank_send(const ui::BankSendTarget& target) override {
+        send_target = target;
         ++send_questions;
         return accept;
     }

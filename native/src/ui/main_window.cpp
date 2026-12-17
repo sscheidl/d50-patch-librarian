@@ -240,6 +240,14 @@ void MainWindow::create_midi_menu() {
                                [this] { midi_->send_bank(); },
                                [this, connected] { return connected() && controller_->project().occupied_count() > 0; });
     menu->addSeparator();
+    const auto received = [this] { return !midi_->busy() && midi_->has_received_bank(); };
+    actions.adopt = add_command(menu, tr("Empfangene Bank über&nehmen"), {}, Scope::window,
+                                [this] { midi_->adopt_received_bank(); }, received);
+    actions.save = add_command(menu, tr("Empfangene Bank s&peichern…"), {}, Scope::window,
+                               [this] { midi_->save_received_bank(); }, received);
+    actions.discard = add_command(menu, tr("Empfangene Bank ver&werfen…"), {}, Scope::window,
+                                  [this] { midi_->discard_received_bank(); }, received);
+    menu->addSeparator();
     actions.cancel = add_command(menu, tr("&Abbrechen"), {}, Scope::window, [this] { midi_->cancel(); },
                                  [this] { return midi_->busy(); });
     midi_panel_ = new MidiPanel(*midi_, actions, this);
@@ -298,9 +306,15 @@ void MainWindow::connect_controller() {
                 controller_->update_metadata(slots, change);
             });
     connect(project_panel_, &ProjectPanel::label_edited, this,
-            [this](const QString& label) { controller_->set_label(label); });
+            [this](const QString& label) {
+                details_->commit();
+                controller_->set_label(label);
+            });
     connect(project_panel_, &ProjectPanel::device_selected, this,
-            [this](const DeviceId device) { controller_->set_device_id(device); });
+            [this](const DeviceId device) {
+                commit_pending_input();
+                controller_->set_device_id(device);
+            });
 }
 
 void MainWindow::connect_midi() {
@@ -345,8 +359,9 @@ void MainWindow::show_preview_target() {
 }
 
 void MainWindow::commit_pending_input() {
-    project_panel_->commit();
+    // Details first: every other change refreshes the panel and would drop its text.
     details_->commit();
+    project_panel_->commit();
 }
 
 void MainWindow::nudge_selection(const int offset) {
@@ -366,7 +381,8 @@ bool MainWindow::has_occupied_selection() const {
 
 void MainWindow::closeEvent(QCloseEvent* event) {
     commit_pending_input();
-    if (!midi_->may_close() || !controller_->resolve_unsaved_changes()) {
+    // The received bank is dropped last, when nothing can keep the window open any more.
+    if (!midi_->confirm_idle() || !controller_->resolve_unsaved_changes() || !midi_->discard_received_bank()) {
         event->ignore();
         return;
     }

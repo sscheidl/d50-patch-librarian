@@ -50,7 +50,7 @@ Automaten sind eigene, konfigurierbare Grenzen.
 | Identische Dublette | erneut bestätigen und zählen, höchstens 32 |
 | Abweichende Wiederholung, fehlende Daten beim EOD, falsche Adresse oder Größe | Ende mit RJC, keine Bank |
 | Andere Device ID oder anderes Gerät | ignorieren und zählen |
-| Eingang, der älter als die eigene letzte Nachricht ist | zählt nicht als Antwort darauf |
+| Eingang, der älter als die eigene letzte Nachricht ist | zählt nicht als Antwort darauf; ein RJC aus der laufenden Sitzung gilt immer |
 | Nach dem letzten ACK | 150 ms Beruhigungszeit; ein überzähliges ACK beim Senden gilt als Fehler, weil ein Block unbestätigt sein kann |
 | RJC bei Abbruch | nur, wenn die Gegenstelle schon beteiligt ist |
 | Verlustmeldung der Engine, volle Warteschlange (4.096) | Übertragung endet mit Fehler |

@@ -208,6 +208,20 @@ TEST("cancelling stops in every phase without further data") {
     }
 }
 
+TEST("a rejection counts even if it arrived before the latest own message") {
+    BankSender sender(documented_bank(), device(0));
+    Bench bench(sender);
+    bench.flush();
+    const auto early = bench.now;
+    bench.now += 10ms;
+    CHECK_EQUAL(bench.receive(ack).size(), 1U);  // the next block is on its way
+    sender.on_frame(ack, early, bench.now);      // an old ACK confirms nothing
+    CHECK(!sender.finished());
+    sender.on_frame(rjc, early, bench.now);
+    CHECK(error_of(sender) == ErrorCode::rejected);
+    CHECK(bench.flush().empty());
+}
+
 TEST("foreign, echoed and damaged input never confirms a block") {
     BankSender sender(documented_bank(), device(3));
     Bench bench(sender);

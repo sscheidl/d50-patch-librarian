@@ -454,7 +454,7 @@ bool BankController::adopt_received_bank(const Bank& bank, const std::uint64_t e
     auto received = application::BankProject::from_bank(bank, tr("D-50-Empfang").toStdString());
     received.label = tr("Vom D-50 empfangen").toStdString();
     const auto success = tr("Empfangene Bank übernommen");
-    if (!apply(document_.adopt(std::move(received), title), success)) return false;
+    if (!apply(document_.editor().adopt(std::move(received), title.toStdString()), success)) return false;
     Q_EMIT log(success);
     return true;
 }

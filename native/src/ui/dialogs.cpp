@@ -173,13 +173,14 @@ void BankImportDialog::update_preview() {
     accept_->setEnabled(true);
 }
 
-BankSendDialog::BankSendDialog(const QString& bank, const QString& device, QWidget* parent) : QDialog(parent) {
+BankSendDialog::BankSendDialog(const BankSendTarget& target, QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("Bank an den D-50 senden"));
     auto* layout = new QVBoxLayout(this);
     auto* warning = new QLabel(
         tr("„%1“ überschreibt im D-50 alle 64 Patches und die Reverbs 17–32. Das lässt sich im Gerät nicht "
            "rückgängig machen.\n\nDiese Funktion ist experimentell und wurde noch nicht an echter Hardware bestätigt.\n"
-           "Ziel: Device ID %2").arg(bank, device),
+           "\nAusgang: %2\nEingang: %3\nDevice ID: %4")
+            .arg(target.bank, target.transmit_port, target.receive_port, target.device),
         this);
     warning->setWordWrap(true);
     warning->setTextFormat(Qt::PlainText);
@@ -236,8 +237,8 @@ bool DialogPrompts::confirm(const QString& title, const QString& message, const 
     return box.clickedButton() == accept_button;
 }
 
-bool DialogPrompts::confirm_bank_send(const QString& bank, const QString& device) {
-    return BankSendDialog(bank, device, &parent_).exec() == QDialog::Accepted;
+bool DialogPrompts::confirm_bank_send(const BankSendTarget& target) {
+    return BankSendDialog(target, &parent_).exec() == QDialog::Accepted;
 }
 
 std::optional<QString> DialogPrompts::ask_text(const QString& title, const QString& label, const QString& initial) {

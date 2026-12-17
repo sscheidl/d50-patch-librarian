@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <map>
 #include <vector>
 
 namespace d50::storage {
@@ -29,7 +30,7 @@ public:
     [[nodiscard]] application::BankEditor& editor() noexcept { return editor_; }
     [[nodiscard]] const application::BankEditor& editor() const noexcept { return editor_; }
     [[nodiscard]] const application::BankProject& project() const noexcept { return editor_.project(); }
-    [[nodiscard]] const QString& path() const noexcept { return path_; }
+    [[nodiscard]] QString path() const { return file().path; }
 
     void create(const QString& label);
 
@@ -42,17 +43,20 @@ public:
     [[nodiscard]] Result<QString> save();
     [[nodiscard]] Result<QString> save_as(const QString& path, Overwrite overwrite);
 
-    // Replaces the content as one undoable step. The document loses its file, so the
-    // next save cannot overwrite the previous project unnoticed.
-    [[nodiscard]] Status adopt(application::BankProject project, const QString& description);
-
 private:
+    struct File {
+        QString path;
+        bool needs_backup{};
+    };
+
+    [[nodiscard]] File file() const;
     [[nodiscard]] Result<OpenReport> open_project(const QString& path);
     [[nodiscard]] Result<OpenReport> open_sysex(const QString& path);
 
     application::BankEditor editor_;
-    QString path_;
-    bool needs_backup_{};
+    // Files by BankEditor::document(). An adopted bank starts without one, and undoing the
+    // adoption returns to the former file, so no save can hit the file of the other bank.
+    std::map<std::uint64_t, File> files_;
 };
 
 // Reads patches from a bank or single-patch file without changing any document.
