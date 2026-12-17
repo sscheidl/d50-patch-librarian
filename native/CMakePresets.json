@@ -1,0 +1,71 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Visual Studio 17 2022",
+            "architecture": "x64",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_PREFIX_PATH": "${sourceDir}/build/engine;$env{QT_ROOT_DIR}"
+            }
+        },
+        {
+            "name": "windows-msvc",
+            "displayName": "Application with WinMM transport",
+            "inherits": "base"
+        },
+        {
+            "name": "windows-msvc-core",
+            "displayName": "Core, protocol and transports without Qt",
+            "inherits": "base",
+            "cacheVariables": { "D50_BUILD_APP": "OFF" }
+        },
+        {
+            "name": "windows-msvc-wms",
+            "displayName": "Application with WinMM and Windows MIDI Services",
+            "inherits": "base",
+            "cacheVariables": {
+                "D50_WITH_WMS": "ON",
+                "CMAKE_PREFIX_PATH": "${sourceDir}/build/engine-wms;$env{QT_ROOT_DIR}"
+            }
+        }
+    ],
+    "buildPresets": [
+        { "name": "debug", "configurePreset": "windows-msvc", "configuration": "Debug" },
+        { "name": "release", "configurePreset": "windows-msvc", "configuration": "Release" },
+        { "name": "core-debug", "configurePreset": "windows-msvc-core", "configuration": "Debug" },
+        { "name": "core-release", "configurePreset": "windows-msvc-core", "configuration": "Release" },
+        { "name": "wms-debug", "configurePreset": "windows-msvc-wms", "configuration": "Debug" },
+        { "name": "wms-release", "configurePreset": "windows-msvc-wms", "configuration": "Release" }
+    ],
+    "testPresets": [
+        {
+            "name": "test-base",
+            "hidden": true,
+            "configurePreset": "windows-msvc",
+            "output": { "outputOnFailure": true },
+            "execution": { "noTestsAction": "error", "timeout": 120 }
+        },
+        { "name": "debug", "inherits": "test-base", "configuration": "Debug" },
+        { "name": "release", "inherits": "test-base", "configuration": "Release" },
+        {
+            "name": "core-debug", "inherits": "test-base",
+            "configurePreset": "windows-msvc-core", "configuration": "Debug"
+        },
+        {
+            "name": "core-release", "inherits": "test-base",
+            "configurePreset": "windows-msvc-core", "configuration": "Release"
+        },
+        {
+            "name": "wms-debug", "inherits": "test-base",
+            "configurePreset": "windows-msvc-wms", "configuration": "Debug"
+        },
+        {
+            "name": "wms-release", "inherits": "test-base",
+            "configurePreset": "windows-msvc-wms", "configuration": "Release"
+        }
+    ]
+}
