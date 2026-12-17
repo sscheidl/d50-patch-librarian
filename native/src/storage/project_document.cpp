@@ -50,6 +50,13 @@ void ProjectDocument::create(const QString& label) {
     needs_backup_ = false;
 }
 
+Status ProjectDocument::adopt(application::BankProject project, const QString& description) {
+    if (const auto status = editor_.adopt(std::move(project), description.toStdString()); !status) return status;
+    path_.clear();
+    needs_backup_ = false;
+    return ok();
+}
+
 Result<OpenReport> ProjectDocument::open(const QString& path) {
     return QFileInfo(path).suffix().compare(QStringLiteral("d50proj"), Qt::CaseInsensitive) == 0 ? open_project(path)
                                                                                                   : open_sysex(path);

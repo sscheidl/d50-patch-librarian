@@ -15,15 +15,35 @@ endfunction()
 d50_add_test(d50_codec_tests SOURCES core/codec_tests.cpp)
 d50_add_test(d50_bank_tests SOURCES core/bank_tests.cpp)
 d50_add_test(d50_application_tests SOURCES application/bank_editor_tests.cpp LIBRARIES d50_application)
+d50_add_test(d50_protocol_tests SOURCES protocol/protocol_tests.cpp LIBRARIES d50_protocol)
+# Only simulated transports; no test creates a real one.
+d50_add_test(d50_midi_tests SOURCES midi/midi_tests.cpp support/simulated_midi.cpp LIBRARIES d50_midi)
 
 if(D50_BUILD_APP)
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    qt_add_executable(d50_storage_tests storage/storage_tests.cpp)
-    set_target_properties(d50_storage_tests PROPERTIES AUTOMOC ON WIN32_EXECUTABLE OFF)
-    target_link_libraries(d50_storage_tests PRIVATE d50_test_support d50_storage Qt6::Test)
-    add_test(NAME d50_storage_tests COMMAND d50_storage_tests)
-    set_tests_properties(d50_storage_tests PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+    # No window ever appears: widget tests use Qt's offscreen platform. Qt Test writes its
+    # text log only to the debugger on Windows unless console logging is forced.
+    function(d50_add_qt_test name)
+        cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+        add_executable(${name} ${arg_SOURCES})
+        set_target_properties(${name} PROPERTIES AUTOMOC ON)
+        target_link_libraries(${name} PRIVATE d50_test_support Qt6::Test ${arg_LIBRARIES})
+        add_test(NAME ${name} COMMAND ${name})
+        set_tests_properties(${name} PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts"
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+            TIMEOUT 120)
+    endfunction()
+
+    d50_add_qt_test(d50_storage_tests SOURCES storage/storage_tests.cpp LIBRARIES d50_storage)
+    d50_add_qt_test(d50_ui_tests SOURCES ui/ui_tests.cpp support/simulated_midi.cpp LIBRARIES d50_ui)
+
+    add_test(NAME d50_app_starts COMMAND d50_app --smoke-test)
+    set_tests_properties(d50_app_starts PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+        TIMEOUT 60)
 endif()
 
 # Differential test against the released Python 0.4.2 sources.

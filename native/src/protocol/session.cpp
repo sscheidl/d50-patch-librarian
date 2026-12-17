@@ -1,0 +1,120 @@
+#include "protocol/session.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace d50::protocol {
+namespace {
+
+// A flood of foreign messages must not grow the log without limit.
+constexpr int max_logged_ignored_frames = 20;
+
+std::optional<Command> command_of(const std::span<const std::uint8_t> frame) {
+    constexpr std::size_t command_position = 4;
+    if (frame.size() <= command_position) return std::nullopt;
+    return static_cast<Command>(frame[command_position]);
+}
+
+}  // namespace
+
+bool Session::is_for_this_device(const std::span<const std::uint8_t> frame) const noexcept {
+    return frame.size() >= 4 && frame[0] == sysex_start && frame[1] == roland_manufacturer_id &&
+           frame[2] == device_.value() && frame[3] == d50_model_id;
+}
+
+// A message that arrived before the awaited exchange began cannot be its answer.
+bool Session::arrived_too_early(const TimePoint received_at) {
+    if (last_send_started_ && received_at >= *last_send_started_) return false;
+    if (!last_send_started_ && outgoing_.empty()) return false;
+    ignore("traf vor der eigenen Nachricht ein");
+    return true;
+}
+
+void Session::on_frame(const std::span<const std::uint8_t> frame, const TimePoint received_at, const TimePoint now) {
+    if (finished_) return;
+    if (!is_for_this_device(frame)) return ignore("anderes Gerät, Modell oder andere Device ID");
+    if (std::equal(frame.begin(), frame.end(), last_sent_.begin(), last_sent_.end()) &&
+        command_of(frame) != Command::acknowledge) {
+        return ignore("Echo der eigenen Nachricht");
+    }
+    if (arrived_too_early(received_at)) return;
+    const auto message = parse_d50_message(frame);
+    if (!message) {
+        ++statistics_.damaged_frames;
+        log("Beschädigte Nachricht: " + message.error().describe());
+        return handle_damaged(command_of(frame), now);
+    }
+    handle(message.value(), now);
+}
+
+void Session::on_damaged_frame(const std::span<const std::uint8_t> fragment, const TimePoint received_at,
+                               const TimePoint now) {
+    if (finished_) return;
+    if (!is_for_this_device(fragment)) return ignore("unvollständige fremde Nachricht");
+    if (arrived_too_early(received_at)) return;
+    ++statistics_.damaged_frames;
+    log("Unvollständige Nachricht mit " + std::to_string(fragment.size()) + " Byte");
+    handle_damaged(command_of(fragment), now);
+}
+
+void Session::on_message_sent(const TimePoint started_at, const TimePoint now) {
+    last_send_started_ = started_at;
+    peer_engaged_ = true;
+    if (!finished_) handle_sent(now);
+}
+
+void Session::on_send_failed(Error error) { fail(std::move(error), true); }
+
+void Session::on_data_loss(const std::string& detail) {
+    if (finished_) return;
+    fail({ErrorCode::data_loss, "Der MIDI-Treiber hat Daten verloren: " + detail}, true);
+}
+
+void Session::on_deadline(const TimePoint now) {
+    if (finished_ || now < deadline()) return;
+    if (now >= total_deadline_) {
+        return fail({ErrorCode::timeout, "Das Gesamtzeitlimit der Übertragung ist abgelaufen"}, true);
+    }
+    handle_timeout(now);
+}
+
+void Session::cancel() {
+    if (finished_) return;
+    fail({ErrorCode::cancelled, "Die Übertragung wurde abgebrochen"}, true);
+}
+
+std::optional<ByteVector> Session::take_outgoing() {
+    if (outgoing_.empty()) return std::nullopt;
+    last_sent_ = std::move(outgoing_.front());
+    outgoing_.pop_front();
+    return last_sent_;
+}
+
+std::vector<std::string> Session::take_log() { return std::exchange(log_, {}); }
+
+void Session::send_control(const Command command) { send(build_control_message(command, device_)); }
+
+void Session::ignore(const std::string& reason) {
+    ++statistics_.ignored_frames;
+    if (statistics_.ignored_frames <= max_logged_ignored_frames) log("Nachricht ignoriert: " + reason);
+}
+
+void Session::log(std::string line) { log_.push_back(std::move(line)); }
+
+void Session::succeed() {
+    progress_.stage = Stage::finished;
+    finished_ = true;
+}
+
+void Session::fail(Error error, const bool reject) {
+    if (finished_) return;
+    log("Abbruch: " + error.describe());
+    // Anything still unsent is void. Nothing is sent to a peer that takes no part yet.
+    outgoing_.clear();
+    if (reject && peer_engaged_) send_control(Command::rejection);
+    error_ = std::move(error);
+    progress_.stage = Stage::finished;
+    finished_ = true;
+}
+
+}  // namespace d50::protocol

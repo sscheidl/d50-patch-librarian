@@ -1,0 +1,374 @@
+#include "midi/job_controller.hpp"
+#include "support/simulated_midi.hpp"
+#include "support/test_data.hpp"
+#include "support/test_harness.hpp"
+
+using namespace d50;
+using namespace d50::midi;
+using namespace d50::testing;
+using namespace std::chrono_literals;
+using d50::protocol::DeviceMemory;
+using taureon::midi::MidiDirection;
+using taureon::midi::MidiError;
+using taureon::midi::MidiErrorCode;
+
+namespace {
+
+constexpr auto winmm = Backend::winmm;
+constexpr auto wms = Backend::windows_midi_services;
+
+// One simulated device and a job on the calling thread.
+struct Bench {
+    explicit Bench(const Backend used = winmm)
+        : backend(used),
+          wire(simulated_wire(used)),
+          factory({{used, wire}}, {used}),
+          mailbox(std::make_shared<Mailbox>(wire->clock)) {}
+
+    JobResult run(const JobRequest& request) {
+        return run_job(request, factory, mailbox,
+                       {[this](const protocol::Progress& value) { progress.push_back(value); },
+                        [this](std::string line) { log.push_back(std::move(line)); }});
+    }
+    [[nodiscard]] Route input() const { return simulated_route(backend, MidiDirection::input); }
+    [[nodiscard]] Route output() const { return simulated_route(backend, MidiDirection::output); }
+    [[nodiscard]] SendBank send_request(const int id = 0) const {
+        return {input(), output(), device(id), documented_bank(), {}};
+    }
+    [[nodiscard]] ReceiveBank receive_request(const int id = 0) const { return {input(), output(), device(id), {}}; }
+    void dump_after(const Milliseconds delay) {
+        wire->clock->schedule(delay, [this] { wire->deliver(wire->device.start_dump()); });
+    }
+    [[nodiscard]] bool released() const { return wire->opened == wire->closed && wire->alive == 0; }
+
+    Backend backend;
+    std::shared_ptr<Wire> wire;
+    SimulatedFactory factory;
+    std::shared_ptr<Mailbox> mailbox;
+    std::vector<protocol::Progress> progress;
+    std::vector<std::string> log;
+};
+
+ErrorCode code(const JobResult& result) {
+    if (!result.error) throw std::runtime_error("the job reports no error");
+    return result.error->code;
+}
+
+JobUpdate wait_for_result(JobController& controller) {
+    for (int attempt = 0; attempt < 2'000; ++attempt) {
+        auto update = controller.poll();
+        if (update.result) return update;
+        std::this_thread::sleep_for(5ms);
+    }
+    throw std::runtime_error("the job did not finish");
+}
+
+std::shared_ptr<SimulatedFactory> factory_for(const std::shared_ptr<Wire>& wire) {
+    return std::make_shared<SimulatedFactory>(std::map<Backend, std::shared_ptr<Wire>>{{winmm, wire}},
+                                              std::vector{winmm});
+}
+
+}  // namespace
+
+TEST("a bank reaches the simulated D-50 byte by byte on both backends") {
+    for (const auto backend : {winmm, wms}) {
+        Bench bench(backend);
+        bench.wire->device.device_id = 4;
+        const auto result = bench.run(bench.send_request(4));
+        CHECK(!result.error);
+        CHECK(result.warnings.empty());
+        const auto& report = std::get<SendReport>(result.report);
+        CHECK(report.device_memory == DeviceMemory::acknowledged);
+        CHECK_EQUAL(report.statistics.data_messages, 136);
+        CHECK(bench.wire->device.memory == documented_bank().payload());
+        CHECK_EQUAL(bench.wire->device.received.size(), 138U);
+        CHECK_EQUAL(bench.progress.back().bytes_done, bank_payload_size);
+        CHECK(bench.released());
+    }
+}
+
+TEST("a dump is received byte by byte on both backends") {
+    for (const auto backend : {winmm, wms}) {
+        Bench bench(backend);
+        bench.wire->device.memory = documented_bank().payload();
+        bench.dump_after(20s);
+        const auto result = bench.run(bench.receive_request());
+        CHECK(!result.error);
+        const auto& report = std::get<ReceiveReport>(result.report);
+        REQUIRE(report.bank.has_value());
+        CHECK(*report.bank == documented_bank());
+        CHECK(bench.released());
+    }
+}
+
+TEST("listing routes opens nothing and falls back only to enumeration") {
+    const auto broken = simulated_wire(wms);
+    broken->enumerate_error = MidiError{MidiErrorCode::backend_unavailable, "no service", {}, std::nullopt};
+    const auto working = simulated_wire(winmm);
+    const SimulatedFactory factory({{wms, broken}, {winmm, working}}, {wms, winmm});
+    const auto list = [&](const std::optional<Backend> backend) {
+        return run_job(ListRoutes{backend}, factory, std::make_shared<Mailbox>(working->clock),
+                       {[](const protocol::Progress&) {}, [](const std::string&) {}});
+    };
+    const auto automatic = list(std::nullopt);
+    CHECK(!automatic.error);
+    CHECK(std::get<RouteList>(automatic.report).backend == winmm);
+    CHECK_EQUAL(std::get<RouteList>(automatic.report).endpoints.size(), 2U);
+    CHECK_EQUAL(automatic.warnings.size(), 1U);
+
+    CHECK(code(list(wms)) == ErrorCode::transport_error);  // an explicit choice is never replaced
+    broken->enumerate_error.reset();
+    broken->endpoints.clear();
+    const auto without_ports = list(std::nullopt);
+    CHECK(std::get<RouteList>(without_ports.report).backend == winmm);
+    CHECK_EQUAL(broken->opened + working->opened, 0);
+    CHECK_EQUAL(broken->alive + working->alive, 0);
+}
+
+TEST("invalid routes are refused before any transport exists") {
+    Bench bench;
+    const auto foreign = simulated_route(wms, MidiDirection::output);
+    const std::vector<JobRequest> requests{
+        SendBank{bench.output(), bench.output(), device(0), documented_bank(), {}},
+        SendBank{bench.input(), bench.input(), device(0), documented_bank(), {}},
+        ReceiveBank{bench.input(), foreign, device(0), {}},
+        TestPorts{Route{}, bench.output()},
+        PreviewPatch{bench.input(), device(0), Patch::init_saw()},
+    };
+    for (const auto& request : requests) CHECK(code(bench.run(request)) == ErrorCode::invalid_route);
+    CHECK_EQUAL(bench.wire->created.load(), 0);
+}
+
+TEST("failures while opening, sending and closing release both ports") {
+    Bench opening;
+    opening.wire->open_error = MidiError{MidiErrorCode::endpoint_ambiguous, "two", {}, std::nullopt};
+    CHECK(code(opening.run(opening.send_request())) == ErrorCode::invalid_route);
+    CHECK(opening.released());
+
+    for (const int message : {1, 2, 80, 138}) {
+        Bench sending;
+        sending.wire->failing_send = message;
+        const auto result = sending.run(sending.send_request());
+        CHECK(code(result) == ErrorCode::transport_error);
+        CHECK(std::get<SendReport>(result.report).device_memory ==
+              (message == 1 ? DeviceMemory::untouched : DeviceMemory::possibly_changed));
+        CHECK(sending.released());
+    }
+
+    Bench closing;
+    closing.wire->close_error = MidiError{MidiErrorCode::close_failure, "busy", {}, std::nullopt};
+    closing.wire->device.memory = documented_bank().payload();
+    closing.dump_after(1s);
+    const auto result = closing.run(closing.receive_request());
+    CHECK(!result.error);  // the validated bank is not thrown away
+    CHECK(std::get<ReceiveReport>(result.report).bank.has_value());
+    CHECK_EQUAL(result.warnings.size(), 1U);
+    CHECK(closing.released());
+}
+
+TEST("opening ports for a test sends nothing") {
+    Bench bench;
+    const auto result = bench.run(TestPorts{bench.input(), bench.output()});
+    CHECK(!result.error);
+    CHECK(std::holds_alternative<PortsTested>(result.report));
+    CHECK_EQUAL(bench.wire->sent.load(), 0);
+    CHECK(bench.released());
+}
+
+TEST("input buffered before the job is discarded") {
+    Bench bench;
+    for (const int delay : {1, 20, 60}) {
+        bench.wire->clock->schedule(Milliseconds(delay),
+                                    [&bench] { bench.wire->deliver(bench.wire->device.control(0x43)); });
+    }
+    const auto result = bench.run(bench.send_request());
+    CHECK(!result.error);
+    CHECK_EQUAL(std::get<SendReport>(result.report).statistics.ignored_frames, 0);
+    CHECK(bench.wire->device.memory == documented_bank().payload());
+}
+
+TEST("device faults during a transfer end it and are told apart") {
+    struct Case {
+        std::vector<ByteVector> answer;
+        ErrorCode expected;
+    };
+    const SimulatedD50 reference;
+    const std::vector<Case> cases{{{reference.control(0x4F)}, ErrorCode::rejected}, {{}, ErrorCode::timeout}};
+    for (const auto& [answer, expected] : cases) {
+        for (const int message : {2, 70, 138}) {
+            Bench bench;
+            bench.wire->device.scripted[message] = answer;
+            const auto result = bench.run(bench.send_request());
+            CHECK(code(result) == expected);
+            CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::possibly_changed);
+            CHECK(bench.released());
+            // RJC is sent after a timeout but never as an answer to RJC.
+            CHECK_EQUAL(static_cast<int>(bench.wire->device.received.size()),
+                        message + (expected == ErrorCode::timeout ? 1 : 0));
+        }
+    }
+    Bench repeated;
+    repeated.wire->device.scripted[5] = {reference.control(0x4E)};
+    const auto result = repeated.run(repeated.send_request());
+    CHECK(!result.error);
+    CHECK_EQUAL(std::get<SendReport>(result.report).statistics.error_retries, 1);
+    CHECK(repeated.wire->device.memory == documented_bank().payload());
+}
+
+TEST("a device with another ID is never written to") {
+    Bench bench;
+    bench.wire->device.device_id = 1;
+    const auto result = bench.run(bench.send_request(0));
+    CHECK(code(result) == ErrorCode::timeout);
+    CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+    CHECK(bench.wire->device.memory == ByteVector(bank_payload_size, 0));
+}
+
+TEST("reported loss and an overflowing queue fail the transfer") {
+    Bench loss;
+    loss.wire->device.memory = documented_bank().payload();
+    loss.dump_after(1s);
+    loss.wire->clock->schedule(1'030ms, [&loss] { loss.wire->deliver_loss(); });
+    auto result = loss.run(loss.receive_request());
+    CHECK(code(result) == ErrorCode::data_loss);
+    CHECK(!std::get<ReceiveReport>(result.report).bank);
+
+    Bench flood;
+    flood.wire->clock->schedule(1s, [&flood] {
+        for (std::size_t count = 0; count <= Mailbox::capacity; ++count) {
+            flood.wire->deliver(flood.wire->device.control(0x43));
+        }
+    });
+    result = flood.run(flood.receive_request());
+    CHECK(code(result) == ErrorCode::data_loss);
+    CHECK(flood.released());
+}
+
+TEST("cancellation during a transfer informs the D-50 and closes the ports") {
+    for (const bool receiving : {true, false}) {
+        Bench bench;
+        bench.wire->device.memory = documented_bank().payload();
+        bench.wire->answer_delay = 30ms;
+        if (receiving) bench.dump_after(1s);
+        bench.wire->clock->schedule(1'100ms, [&bench] { bench.mailbox->request_cancel(); });
+        const auto result = receiving ? bench.run(bench.receive_request()) : bench.run(bench.send_request());
+        CHECK(code(result) == ErrorCode::cancelled);
+        CHECK(bench.wire->device.received.back() == bench.wire->device.control(0x4F));
+        CHECK(bench.released());
+    }
+    Bench early;
+    early.mailbox->request_cancel();
+    CHECK(code(early.run(early.send_request())) == ErrorCode::cancelled);
+    CHECK_EQUAL(early.wire->created.load(), 0);
+}
+
+TEST("a callback after the job has ended is harmless") {
+    Bench bench;
+    CHECK(!bench.run(bench.send_request()).error);
+    bench.mailbox.reset();
+    bench.wire->deliver(bench.wire->device.control(0x43));
+    CHECK(bench.released());
+}
+
+TEST("the preview sends seven paced messages and opens no input") {
+    for (const auto backend : {winmm, wms}) {
+        Bench bench(backend);
+        const auto bank = documented_bank();
+        const auto result = bench.run(PreviewPatch{bench.output(), device(0), bank.patches()[0], 20ms});
+        CHECK(!result.error);
+        CHECK_EQUAL(std::get<PreviewReport>(result.report).messages_accepted, 7U);
+        CHECK(!bench.wire->request->receive_route);
+        CHECK(bench.wire->device.received == single_patch_frames(bank.patches()[0], device(0)));
+        for (std::size_t index = 1; index < 7; ++index) {
+            CHECK(bench.wire->send_times[index] - bench.wire->send_times[index - 1] >= 19ms);
+        }
+        CHECK(bench.released());
+    }
+}
+
+TEST("the preview refuses unsafe settings and stops after a failure") {
+    Bench bench;
+    const auto undocumented = legacy_golden_bank();
+    CHECK(code(bench.run(PreviewPatch{bench.output(), device(0), Patch::init_saw(), 19ms})) ==
+          ErrorCode::protocol_violation);
+    CHECK(code(bench.run(PreviewPatch{bench.output(), device(0), undocumented.patches()[0], 20ms})) ==
+          ErrorCode::parameter_out_of_range);
+    CHECK_EQUAL(bench.wire->created.load(), 0);
+
+    bench.wire->failing_send = 3;
+    const auto result = bench.run(PreviewPatch{bench.output(), device(0), Patch::init_saw(), 20ms});
+    CHECK(code(result) == ErrorCode::transport_error);
+    CHECK_EQUAL(std::get<PreviewReport>(result.report).messages_accepted, 2U);
+    CHECK_EQUAL(bench.wire->sent.load(), 3);
+    CHECK(bench.released());
+}
+
+TEST("cancelling a preview sends nothing more") {
+    const auto wire = simulated_wire(winmm);
+    JobController controller(factory_for(wire));
+    REQUIRE(controller
+                .start(PreviewPatch{simulated_route(winmm, MidiDirection::output), device(0), Patch::init_saw(), 1'000ms})
+                .has_value());
+    while (wire->sent == 0) std::this_thread::sleep_for(1ms);
+    controller.cancel();
+    const auto update = wait_for_result(controller);
+    CHECK(update.result->error->code == ErrorCode::cancelled);
+    CHECK_EQUAL(wire->sent.load(), 1);
+    CHECK_EQUAL(wire->alive.load(), 0);
+}
+
+TEST("the controller runs one job at a time and reports its result once") {
+    const auto wire = simulated_wire(winmm);
+    wire->device.answers = false;
+    JobController controller(factory_for(wire));  // real clock: the job really waits for the silent device
+    CHECK(!controller.poll().result);
+
+    const SendBank request{simulated_route(winmm, MidiDirection::input), simulated_route(winmm, MidiDirection::output),
+                           device(0), documented_bank(), {}};
+    const auto first = controller.start(request);
+    REQUIRE(first.has_value());
+    CHECK(controller.start(ListRoutes{}).error().code == ErrorCode::busy);
+    controller.cancel();
+    const auto update = wait_for_result(controller);
+    CHECK_EQUAL(update.id, first.value());
+    CHECK(update.result->error->code == ErrorCode::cancelled);
+    CHECK(!controller.busy());
+    CHECK(!controller.poll().result);
+
+    const auto second = controller.start(ListRoutes{});
+    REQUIRE(second.has_value());
+    CHECK(second.value() != first.value());
+    const auto listed = wait_for_result(controller);
+    CHECK(std::holds_alternative<RouteList>(listed.result->report));
+    CHECK(wire->opened == wire->closed);
+    CHECK_EQUAL(wire->alive.load(), 0);
+}
+
+TEST("destroying the controller ends a running job and its ports") {
+    const auto wire = simulated_wire(winmm);
+    const auto started = std::chrono::steady_clock::now();
+    {
+        JobController controller(factory_for(wire));
+        REQUIRE(controller
+                    .start(ReceiveBank{simulated_route(winmm, MidiDirection::input),
+                                       simulated_route(winmm, MidiDirection::output), device(0), {}})
+                    .has_value());
+        while (wire->opened == 0) std::this_thread::sleep_for(1ms);
+    }
+    CHECK(std::chrono::steady_clock::now() - started < 5s);
+    CHECK_EQUAL(wire->alive.load(), 0);
+    CHECK(wire->opened == wire->closed);
+}
+
+TEST("an unexpected exception ends as a reported failure") {
+    class BrokenFactory final : public TransportFactory {
+        std::vector<Backend> backends() const override { return {winmm}; }
+        std::unique_ptr<taureon::midi::IMidiTransport> create(Backend) const override {
+            throw std::runtime_error("broken");
+        }
+    };
+    JobController controller(std::make_shared<BrokenFactory>());
+    REQUIRE(controller.start(ListRoutes{}).has_value());
+    const auto update = wait_for_result(controller);
+    CHECK(update.result->error->code == ErrorCode::transport_error);
+}

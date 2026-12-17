@@ -42,6 +42,10 @@ public:
     [[nodiscard]] Result<QString> save();
     [[nodiscard]] Result<QString> save_as(const QString& path, Overwrite overwrite);
 
+    // Replaces the content as one undoable step. The document loses its file, so the
+    // next save cannot overwrite the previous project unnoticed.
+    [[nodiscard]] Status adopt(application::BankProject project, const QString& description);
+
 private:
     [[nodiscard]] Result<OpenReport> open_project(const QString& path);
     [[nodiscard]] Result<OpenReport> open_sysex(const QString& path);
