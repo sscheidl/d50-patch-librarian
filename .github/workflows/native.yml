@@ -1,0 +1,123 @@
+name: Native
+
+# One run per change: pull requests while a branch is open, pushes only on main.
+on:
+  pull_request:
+    paths: ['native/**', 'tests/fixtures/**', '.github/workflows/native.yml']
+  push:
+    branches: [main]
+    paths: ['native/**', 'tests/fixtures/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: 6.10.3
+  # The branch commit itself, not GitHub's synthetic merge commit.
+  REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+  PYTHON_042: 608f76767ea9dfad5e6236acab275fffecd423cf
+  PYTHON_021: 45771364ac0142a61522f9cf8791a2444774d09a
+
+defaults:
+  run:
+    shell: pwsh
+    working-directory: native
+
+# The runners have no MIDI hardware and no test creates a real transport.
+jobs:
+  winmm:
+    name: WinMM, tests and portable folder
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13.3'
+      - name: Install Qt
+        uses: jurplel/install-qt-action/action@48d3ad6db93f3627c8ee7a0454bc6f3744f7e730 # v4.3.1
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: false
+          add-tools-to-path: false
+          aqtversion: '==3.3.0'
+          py7zrversion: '==1.0.0'
+
+      - name: Check out the released Python versions as reference
+        run: |
+          foreach ($entry in @{ 'python-042' = $env:PYTHON_042; 'python-021' = $env:PYTHON_021 }.GetEnumerator()) {
+            $folder = Join-Path $env:RUNNER_TEMP $entry.Key
+            git init --quiet $folder
+            git -C $folder fetch --quiet --depth 1 "https://github.com/$env:GITHUB_REPOSITORY.git" $entry.Value
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git -C $folder checkout --quiet --detach FETCH_HEAD
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Regenerate and compare the test fixtures
+        run: |
+          python tests/tools/generate_fixtures.py --check `
+            --reference-042 "$env:RUNNER_TEMP/python-042" --reference-021 "$env:RUNNER_TEMP/python-021"
+
+      - name: Build the pinned engine
+        run: ./tools/AcquireEngine.ps1
+      - name: Configure
+        run: cmake --preset windows-msvc "-DD50_PYTHON_REFERENCE=$env:RUNNER_TEMP/python-042"
+      - name: Build Debug
+        run: cmake --build --preset debug --parallel
+      - name: Test Debug
+        run: ctest --preset debug
+      - name: Build Release
+        run: cmake --build --preset release --parallel
+      - name: Test Release
+        run: ctest --preset release
+
+      - name: Assemble and start the portable folder
+        run: |
+          ./tools/PackagePortable.ps1 -BuildDirectory build/windows-msvc -EngineSource build/engine-work/source `
+            -Destination build/portable -Revision $env:REVISION
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02a # v4
+        with:
+          name: D50PatchLibrarian-preview-win64-${{ env.REVISION }}
+          path: native/build/portable
+          if-no-files-found: error
+          retention-days: 14
+
+  wms:
+    name: Windows MIDI Services build
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13.3'
+      - name: Install Qt
+        uses: jurplel/install-qt-action/action@48d3ad6db93f3627c8ee7a0454bc6f3744f7e730 # v4.3.1
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: false
+          add-tools-to-path: false
+          aqtversion: '==3.3.0'
+          py7zrversion: '==1.0.0'
+      - name: Build the pinned engine with the WMS transport
+        run: ./tools/AcquireEngine.ps1 -WithWms -Configuration Release
+      - name: Configure, build and test without any MIDI access
+        run: |
+          cmake --preset windows-msvc-wms
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build --preset wms-release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --preset wms-release

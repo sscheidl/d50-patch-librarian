@@ -14,14 +14,17 @@ param(
     [string]$WorkRoot,
     [string[]]$Configuration = @('Debug', 'Release'),
     [string]$Generator = 'Visual Studio 17 2022',
-    # Preview-11 directory created by the engine's own tools/AcquireWmsDependencies.ps1.
+    # Adds the Windows MIDI Services transport. The pinned and hash-checked build
+    # dependencies are downloaded by the engine's own script unless a root is given.
+    [switch]$WithWms,
     [string]$WmsDependencyRoot,
     [switch]$RunEngineTests
 )
 
 $ErrorActionPreference = 'Stop'
 $nativeRoot = Split-Path -Parent $PSScriptRoot
-$suffix = if ($WmsDependencyRoot) { '-wms' } else { '' }
+if ($WmsDependencyRoot) { $WithWms = $true }
+$suffix = if ($WithWms) { '-wms' } else { '' }
 if (-not $Prefix) { $Prefix = Join-Path $nativeRoot "build/engine$suffix" }
 if (-not $WorkRoot) { $WorkRoot = Join-Path $nativeRoot "build/engine-work$suffix" }
 $repository = 'https://github.com/sscheidl/TAUREON-Synth-Tool-V4.git'
@@ -43,13 +46,18 @@ Invoke-Checked git @('-C', $source, 'checkout', '--quiet', '--force', '--detach'
 $actual = (& git -C $source rev-parse HEAD).Trim()
 if ($actual -ne $revision) { throw "Engine checkout is $actual, expected $revision" }
 
+if ($WithWms -and -not $WmsDependencyRoot) {
+    $WmsDependencyRoot = Join-Path $WorkRoot 'wms-dependencies'
+    & (Join-Path $source 'tools/AcquireWmsDependencies.ps1') -Destination $WmsDependencyRoot
+}
+
 $configure = @(
     '-S', $source, '-B', $build, '-G', $Generator, '-A', 'x64',
     '-DTAUREON_BUILD_PRODUCT_APP=OFF',
     "-DBUILD_TESTING=$(if ($RunEngineTests) { 'ON' } else { 'OFF' })",
     "-DCMAKE_INSTALL_PREFIX=$Prefix"
 )
-if ($WmsDependencyRoot) {
+if ($WithWms) {
     $configure += '-DTAUREON_ENABLE_WMS_TRANSPORT=ON'
     $configure += "-DTAUREON_WMS_DEPENDENCY_ROOT=$((Resolve-Path $WmsDependencyRoot).Path -replace '\\', '/')"
 } else {
