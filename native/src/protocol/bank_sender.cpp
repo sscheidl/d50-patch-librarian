@@ -16,11 +16,9 @@ void BankSender::start(const TimePoint now) {
     send_current();
 }
 
-void BankSender::send_current() {
-    const bool bank_data = current_ > 0 && current_ + 1 < messages_.size();
+void BankSender::handle_sending() {
     // Set before the transport sees the block: a failed send may still have reached the device.
-    if (bank_data) memory_ = DeviceMemory::possibly_changed;
-    send(messages_[current_]);
+    if (current_is_bank_data()) memory_ = DeviceMemory::possibly_changed;
 }
 
 void BankSender::handle_sent(const TimePoint now) {
@@ -52,8 +50,7 @@ void BankSender::acknowledge(const TimePoint now) {
     }
     awaiting_answer_ = false;
     retried_ = false;
-    const bool was_data = current_ > 0 && current_ + 1 < messages_.size();
-    if (was_data) {
+    if (current_is_bank_data()) {
         ++statistics_.data_messages;
         progress_.bytes_done = std::min(bank_payload_size, current_ * max_frame_data);
     }

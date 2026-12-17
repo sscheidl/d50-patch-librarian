@@ -1,6 +1,8 @@
 #include "application/bank_project.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <set>
 
 namespace d50::application {
 namespace {
@@ -28,6 +30,24 @@ BankProject BankProject::from_bank(const Bank& bank, std::string source_name) {
     }
     project.next_sequence = patch_count;
     return project;
+}
+
+std::uint64_t BankProject::take_sequence() {
+    std::set<std::uint64_t> used;
+    for (const auto& slot : slots) {
+        if (slot) used.insert(slot->sequence);
+    }
+    if (!used.empty()) next_sequence = std::max(next_sequence, *used.rbegin() + 1);
+    if (next_sequence >= max_sequence) {
+        for (auto& slot : slots) {
+            if (!slot) continue;
+            auto renumbered = *slot;
+            renumbered.sequence = static_cast<std::uint64_t>(std::distance(used.begin(), used.find(slot->sequence)));
+            slot = std::make_shared<const PatchSlot>(std::move(renumbered));
+        }
+        next_sequence = used.size();
+    }
+    return next_sequence++;
 }
 
 std::size_t BankProject::occupied_count() const {

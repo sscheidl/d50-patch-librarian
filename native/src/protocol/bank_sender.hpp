@@ -26,9 +26,13 @@ private:
     void handle(const D50Message& message, TimePoint now) override;
     void handle_damaged(std::optional<Command> command, TimePoint now) override;
     void handle_sent(TimePoint now) override;
+    void handle_sending() override;
     void handle_timeout(TimePoint now) override;
 
-    void send_current();
+    [[nodiscard]] bool current_is_bank_data() const noexcept {
+        return current_ > 0 && current_ + 1 < messages_.size();
+    }
+    void send_current() { send(messages_[current_]); }
     void acknowledge(TimePoint now);
     void retry();
 

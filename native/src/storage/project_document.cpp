@@ -109,12 +109,14 @@ Result<QString> ProjectDocument::save_as(const QString& path, const Overwrite ov
         return Error{ErrorCode::input_too_large,
                      "Das Projekt ist größer als 8 MiB und ließe sich nicht wieder öffnen. Bitte Notizen kürzen."};
     }
+    // Nothing this version could not open again may replace a file.
+    if (const auto readable = parse_project(json); !readable) return readable.error();
     QString backup;
     // Any file of this session that another release wrote, also one reached only by undo.
     const auto original = std::find_if(files_.begin(), files_.end(), [&path](const auto& entry) {
         return entry.second.needs_backup && same_file(path, entry.second.path);
     });
-    if (original != files_.end()) {
+    if (original != files_.end() && QFileInfo::exists(path)) {
         const auto created = create_backup(path);
         if (!created) return created.error();
         backup = created.value();

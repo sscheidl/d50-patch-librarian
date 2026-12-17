@@ -40,6 +40,24 @@ sind behoben, darunter:
 
 Das ersetzt nicht das Review durch Codex.
 
+## Review durch Codex
+
+Das erste Review an `890afba` endete mit HOLD. Alle sieben Befunde sind behoben. Die Regressionstests schlugen am alten
+Code fehl und bestehen jetzt. Das Ergebnis des zweiten Reviews steht noch aus.
+
+| Befund | Behebung | Regressionstest |
+|---|---|---|
+| P1-01 Wartendes ACK bestätigte den nächsten Block | Reihenfolge des Eingangs statt Uhrzeit | `an ACK that was already waiting never confirms the next block`, `a late duplicate ACK is never reported as success` |
+| P1-02 Nach Ablauf der Gesamtfrist ging noch ein Block hinaus | Prüfung vor jeder eigenen Nachricht | `no bank data leaves once the total time is up`, `the total limit also holds when the driver blocks while sending` |
+| P1-03 Übernahme einer empfangenen Bank ohne Frage nach ungespeicherten Änderungen | Speichern, Verwerfen oder Abbrechen | `adopting_asks_for_unsaved_changes` |
+| P2-01 Abbruch vor Beginn sendete WSD und RJC | Prüfung auch vor der ersten Nachricht | `cancelling before the first message sends nothing at all`, `lost input before the first message sends nothing` |
+| P2-02 Sendeauftrag prüfte die Wertebereiche nicht selbst | Ablehnung vor dem Öffnen der Ports | `a bank with undocumented values is refused before any transport exists` |
+| P2-03 Hoher Sequenzwert ergab nach dem Speichern eine unlesbare Datei | Neunummerierung, Probelesen vor dem Schreiben | `accepted_sequences_survive_editing`, `an_unreadable_result_never_replaces_the_file` |
+| P2-04 Unbekannte Felder in Reverb-Einträgen gingen ohne Hinweis verloren | Hinweis und Sicherung | `unknown_reverb_fields_are_reported_and_backed_up` |
+
+Dazu zwei kleine Punkte aus der Übergabe: „Speichern unter“ nennt die angelegte Sicherung, und ein altes Projekt lässt
+sich auch dann am selben Ort speichern, wenn seine Datei inzwischen fehlt.
+
 ## Offen und bekannte Grenzen
 
 1. **Kein Hardwarenachweis.** Alle Transferfunktionen sind als experimentell gekennzeichnet.
@@ -53,7 +71,7 @@ Das ersetzt nicht das Review durch Codex.
 
 ## Fortsetzung
 
-1. Review durch Codex am Commit aus dem PR. Schwerpunkte: `src/protocol`, `src/midi/jobs.cpp`,
+1. Zweites Review durch Codex am Commit aus dem PR. Schwerpunkte: `src/protocol`, `src/midi/jobs.cpp`,
    `src/application/bank_release.cpp`, `src/storage/project_document.cpp`.
 2. Manuelle Prüfung nach `TEST_PLAN.md`.
 3. Hardwaretest nach `HARDWARE_TEST_PLAN.md`, Empfang zuerst, nur mit Freigabe des Owners.

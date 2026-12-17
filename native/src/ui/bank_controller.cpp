@@ -104,15 +104,18 @@ bool BankController::save() {
     if (document_.path().isEmpty()) return save_as();
     const auto saved = document_.save();
     if (!saved) return fail(tr("Projekt konnte nicht gespeichert werden"), saved.error());
+    report_saved(saved.value());
+    return true;
+}
+
+void BankController::report_saved(const QString& backup) {
     Q_EMIT project_changed();
     const auto name = QFileInfo(document_.path()).fileName();
-    const auto success = saved.value().isEmpty()
-                             ? tr("Projekt gespeichert: %1").arg(name)
-                             : tr("Projekt gespeichert: %1, vorherige Fassung gesichert als %2")
-                                   .arg(name, QFileInfo(saved.value()).fileName());
+    const auto success = backup.isEmpty() ? tr("Projekt gespeichert: %1").arg(name)
+                                          : tr("Projekt gespeichert: %1, vorherige Fassung gesichert als %2")
+                                                .arg(name, QFileInfo(backup).fileName());
     Q_EMIT message(success);
     Q_EMIT log(success);
-    return true;
 }
 
 bool BankController::save_as() {
@@ -122,8 +125,7 @@ bool BankController::save_as() {
     if (path.isEmpty()) return false;
     const auto saved = document_.save_as(path, Overwrite::confirmed);
     if (!saved) return fail(tr("Projekt konnte nicht gespeichert werden"), saved.error());
-    Q_EMIT project_changed();
-    Q_EMIT message(tr("Projekt gespeichert: %1").arg(QFileInfo(path).fileName()));
+    report_saved(saved.value());
     return true;
 }
 
@@ -451,6 +453,8 @@ bool BankController::adopt_received_bank(const Bank& bank, const std::uint64_t e
                           tr("Arbeitsbank ersetzen"))) {
         return false;
     }
+    // Undo ends with the session, so unsaved changes need their own decision.
+    if (!resolve_unsaved_changes()) return false;
     auto received = application::BankProject::from_bank(bank, tr("D-50-Empfang").toStdString());
     received.label = tr("Vom D-50 empfangen").toStdString();
     const auto success = tr("Empfangene Bank übernommen");

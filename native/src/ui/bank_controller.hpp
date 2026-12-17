@@ -73,6 +73,7 @@ private:
     bool apply(const Status& status, const QString& success);
     bool apply(const Result<application::SlotList>& result, const QString& success);
     bool fail(const QString& title, const Error& error);
+    void report_saved(const QString& backup);
     void report_notes(const QString& title, const QStringList& notes);
     bool import_paths(const QStringList& paths, std::size_t start);
     [[nodiscard]] std::optional<storage::ImportSource> choose_bank(const QString& title);

@@ -33,7 +33,8 @@ struct PreviewPatch {
     std::chrono::milliseconds delay{protocol::default_preview_delay};
 };
 
-// `bank` must come from application::release_bank(..., ReleaseTarget::hardware).
+// `bank` should come from application::release_bank(..., ReleaseTarget::hardware). The job
+// checks the documented ranges again and refuses the bank before any port is opened.
 struct SendBank {
     Route receive;
     Route transmit;

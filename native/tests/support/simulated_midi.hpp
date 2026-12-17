@@ -20,6 +20,7 @@ public:
     void wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable& changed, midi::TimePoint until,
                     const std::function<bool()>& ready) override;
     void schedule(Milliseconds delay, std::function<void()> action);
+    void advance(Milliseconds duration);  // a call that blocks
 
 private:
     mutable std::mutex mutex_;
@@ -56,6 +57,9 @@ struct Wire {
     SimulatedD50 device;
     std::vector<midi::Endpoint> endpoints;
     Milliseconds answer_delay{2};
+    bool answers_during_send{};     // a synchronous driver: answers arrive before send() returns
+    std::function<void(int)> on_receive;  // runs when the device gets its n-th message
+    std::function<void()> on_open;  // runs while the ports are being opened
 
     std::optional<taureon::midi::MidiError> enumerate_error;
     std::optional<taureon::midi::MidiError> open_error;

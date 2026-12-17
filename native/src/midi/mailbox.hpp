@@ -4,7 +4,9 @@
 
 #include <taureon/core/midi/MidiTypes.hpp>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace d50::midi {
@@ -19,7 +21,7 @@ public:
 
     struct Received {
         taureon::midi::MidiStreamEvent event;
-        TimePoint at;
+        std::uint64_t arrival;  // counted from 0 over everything that was posted
     };
 
     explicit Mailbox(std::shared_ptr<Clock> clock) : clock_(std::move(clock)) {}
@@ -27,10 +29,13 @@ public:
     void post(const taureon::midi::MidiStreamEvent& event);
     void request_cancel();
     [[nodiscard]] bool cancelled() const;
-    // True once events had to be dropped because the job did not keep up.
-    [[nodiscard]] bool overflowed() const;
+    // Set for good once SysEx input was lost, in the driver or because the job did not
+    // keep up. Known here as soon as it is posted, before the job has read that far.
+    [[nodiscard]] std::optional<taureon::midi::MidiDataLossReason> loss() const;
+    // The number the next event will get. Everything below it has already arrived.
+    [[nodiscard]] std::uint64_t next_arrival() const;
 
-    // Waits for input or cancellation, at most until `until`, and takes all input.
+    // Waits for input, loss or cancellation, at most until `until`, and takes all input.
     [[nodiscard]] std::vector<Received> wait(TimePoint until);
     [[nodiscard]] TimePoint now() const { return clock_->now(); }
 
@@ -53,7 +58,8 @@ private:
     std::vector<Received> received_;
     std::function<void()> on_cancel_;
     bool cancelled_{};
-    bool overflowed_{};
+    std::uint64_t next_arrival_{};
+    std::optional<taureon::midi::MidiDataLossReason> loss_;
 };
 
 }  // namespace d50::midi

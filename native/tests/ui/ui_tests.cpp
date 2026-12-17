@@ -449,6 +449,7 @@ private Q_SLOTS:
         const auto edited = desk.project();
         QVERIFY(!controller.adopt_received_bank(bank, revision));
         QVERIFY(desk.project() == edited);
+        desk.prompts->save_choice = SaveChoice::discard;
         QVERIFY(controller.adopt_received_bank(bank, controller.editor().revision()));
         QCOMPARE(desk.project().occupied_count(), 64U);
         QVERIFY(controller.undo());
@@ -574,6 +575,12 @@ private Q_SLOTS:
         QVERIFY(!desk.window->close());
         QVERIFY(midi.has_received_bank());
 
+        // The working bank has unsaved changes: cancelling keeps both banks.
+        QVERIFY(!midi.adopt_received_bank());
+        QVERIFY(midi.has_received_bank());
+        QVERIFY(desk.project() == before);
+
+        desk.prompts->save_choice = SaveChoice::discard;
         QVERIFY(midi.adopt_received_bank());
         QVERIFY(!midi.has_received_bank());
         QCOMPARE(desk.project().occupied_count(), 64U);
@@ -590,6 +597,86 @@ private Q_SLOTS:
         QVERIFY(controller.adopt_received_bank(d50::testing::documented_bank(), controller.editor().revision()));
         desk.prompts->save_path.clear();
         QVERIFY(!controller.save());  // asks for a file instead of overwriting alt.d50proj
+    }
+
+    // Edits made before the dump started are as unsaved as later ones.
+    void adopting_asks_for_unsaved_changes() {
+        QTemporaryDir folder;
+        Desk desk;
+        auto& controller = desk.window->controller();
+        const auto old_path = folder.filePath(u"A.d50proj"_s);
+        const auto new_path = folder.filePath(u"B.d50proj"_s);
+        desk.prompts->save_path = old_path;
+        QVERIFY(controller.save());
+        desk.connect_midi();
+        QVERIFY(controller.update_metadata({0}, {.notes = "ungespeichert"}));
+        const auto edited = desk.project();
+
+        auto& midi = desk.window->midi();
+        const auto dump = [&desk, &midi] {
+            desk.wire->clock->schedule(std::chrono::seconds(5),
+                                       [wire = desk.wire] { wire->deliver(wire->device.start_dump()); });
+            if (!midi.receive_bank()) throw std::runtime_error("receiving did not start");
+            desk.wait_for_midi();
+        };
+        desk.wire->device.memory = d50::testing::documented_bank().payload();
+        dump();
+        QVERIFY(midi.has_received_bank());
+
+        QVERIFY(!midi.adopt_received_bank());  // cancel
+        QCOMPARE(desk.prompts->save_questions, 1);
+        QVERIFY(midi.has_received_bank());
+        QVERIFY(desk.project() == edited);
+
+        desk.prompts->save_choice = SaveChoice::save;
+        desk.prompts->save_path = new_path;
+        QVERIFY(midi.adopt_received_bank());
+        QVERIFY(desk.project() != edited);
+        QVERIFY(controller.save());
+        const auto stored = [](const QString& path) {
+            storage::ProjectDocument document;
+            if (!document.open(path)) throw std::runtime_error("saved project did not open");
+            return document.project();
+        };
+        QVERIFY(stored(old_path) == edited);
+        QVERIFY(stored(new_path) == desk.project());
+
+        // Discarding is a decision too; undo still brings the changes back as unsaved.
+        QVERIFY(controller.update_metadata({1}, {.notes = "verworfen"}));
+        const auto discarded = desk.project();
+        dump();
+        desk.prompts->save_choice = SaveChoice::discard;
+        QVERIFY(midi.adopt_received_bank());
+        QCOMPARE(desk.prompts->save_questions, 3);
+        QVERIFY(controller.undo());
+        QVERIFY(desk.project() == discarded);
+        QVERIFY(controller.editor().is_dirty());
+    }
+
+    void a_failed_save_keeps_the_received_bank() {
+        QTemporaryDir folder;
+        Desk desk;
+        auto& controller = desk.window->controller();
+        QVERIFY(controller.clear({0}));
+        const auto edited = desk.project();
+        desk.prompts->save_choice = SaveChoice::save;
+        desk.prompts->save_path = folder.path();  // a folder cannot be written as a file
+        QVERIFY(!controller.adopt_received_bank(d50::testing::documented_bank(), controller.editor().revision()));
+        QVERIFY(desk.project() == edited);
+    }
+
+    void saving_over_a_legacy_project_names_the_backup() {
+        QTemporaryDir folder;
+        const auto path = folder.filePath(u"alt.d50proj"_s);
+        QVERIFY(QFile::copy(fixture("project_v0_2_1.d50proj"), path));
+        Desk desk(false);
+        auto& controller = desk.window->controller();
+        QVERIFY(controller.open_path(path));
+        QString shown;
+        connect(&controller, &BankController::message, this, [&shown](const QString& text) { shown = text; });
+        desk.prompts->save_path = path;
+        QVERIFY(controller.save_as());
+        QVERIFY2(shown.contains(u"alt.backup.d50proj"_s), qPrintable(shown));
     }
 
     void closing_waits_for_a_running_transfer() {

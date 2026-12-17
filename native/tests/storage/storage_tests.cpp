@@ -13,6 +13,7 @@
 #include <QTest>
 
 #include <functional>
+#include <limits>
 
 using namespace d50;
 using namespace d50::application;
@@ -129,6 +130,97 @@ private Q_SLOTS:
         QVERIFY(loaded.has_value());
         QVERIFY(loaded.value().needs_backup);
         QVERIFY(loaded.value().notes.join(u' ').contains(u"future"_s));
+    }
+
+    void unknown_reverb_fields_are_reported_and_backed_up() {
+        QTemporaryDir folder;
+        const auto path = folder.filePath(u"hall.d50proj"_s);
+        ProjectDocument source;
+        QVERIFY(source.open(fixture("documented_bank.syx")).has_value());
+        auto root = QJsonDocument::fromJson(serialize_project(source.project())).object();
+        auto reverbs = root[u"reverbs"_s].toArray();
+        auto first = reverbs[0].toObject();
+        first[u"future_meta"_s] = u"keep me"_s;
+        reverbs[0] = first;
+        root[u"reverbs"_s] = reverbs;
+        const auto json = QJsonDocument(root).toJson();
+        QVERIFY(write_file({path, to_bytes(json)}, Overwrite::forbidden).has_value());
+
+        ProjectDocument document;
+        const auto report = document.open(path);
+        QVERIFY(report.has_value());
+        QVERIFY(report.value().notes.join(u'\n').contains(u"future_meta"_s));
+        const auto backup = document.save();
+        QVERIFY(backup.has_value());
+        QVERIFY(!backup.value().isEmpty());
+        QCOMPARE(contents(backup.value()), json);
+        QVERIFY(!contents(path).contains("future_meta"));
+    }
+
+    // Whatever can be opened can be edited, saved and opened again.
+    void accepted_sequences_survive_editing_data() {
+        QTest::addColumn<qint64>("next");
+        QTest::addColumn<qint64>("highest");
+        constexpr auto limit = std::numeric_limits<qint64>::max() - 1;
+        QTest::newRow("counter at the limit") << limit << qint64{64};
+        QTest::newRow("counter below the limit") << limit - 1 << qint64{64};
+        QTest::newRow("slot at the limit") << limit << limit;
+        QTest::newRow("counter behind the slots") << qint64{0} << limit;
+        QTest::newRow("ordinary counter behind the slots") << qint64{3} << qint64{64};
+    }
+
+    void accepted_sequences_survive_editing() {
+        QFETCH(qint64, next);
+        QFETCH(qint64, highest);
+        QTemporaryDir folder;
+        const auto path = folder.filePath(u"folge.d50proj"_s);
+        auto root = QJsonDocument::fromJson(contents(fixture("project_v0_4_2.d50proj"))).object();
+        root[u"next_sequence"_s] = next;
+        in_slot(60, u"sequence"_s, highest)(root);
+        QVERIFY(write_file({path, to_bytes(QJsonDocument(root).toJson())}, Overwrite::forbidden).has_value());
+
+        ProjectDocument document;
+        QVERIFY(document.open(path).has_value());
+        QVERIFY(document.editor().initialize({0, 1, 2}).has_value());
+        QVERIFY(document.save().has_value());
+        ProjectDocument again;
+        QVERIFY(again.open(path).has_value());
+        QVERIFY(again.project() == document.project());
+        // New patches are the latest ones, in the order they were added.
+        const auto& slots = again.project().slots;
+        QVERIFY(slots[60]->sequence < slots[0]->sequence);
+        QVERIFY(slots[0]->sequence < slots[1]->sequence);
+        QVERIFY(slots[1]->sequence < slots[2]->sequence);
+        QVERIFY(slots[2]->sequence < again.project().next_sequence);
+    }
+
+    void an_unreadable_result_never_replaces_the_file() {
+        QTemporaryDir folder;
+        const auto path = folder.filePath(u"gut.d50proj"_s);
+        ProjectDocument document;
+        document.create(u"Test"_s);
+        QVERIFY(document.editor().initialize({0}).has_value());
+        QVERIFY(document.save_as(path, Overwrite::forbidden).has_value());
+        const auto before = contents(path);
+        auto broken = document.project();
+        broken.next_sequence = std::numeric_limits<std::uint64_t>::max();
+        QVERIFY(document.editor().adopt(broken, "Defekt").has_value());
+        QVERIFY(!document.save_as(path, Overwrite::confirmed).has_value());
+        QCOMPARE(contents(path), before);
+        QVERIFY(document.editor().is_dirty());
+    }
+
+    void a_vanished_legacy_file_does_not_block_saving() {
+        QTemporaryDir folder;
+        const auto path = folder.filePath(u"alt.d50proj"_s);
+        QVERIFY(QFile::copy(fixture("project_v0_2_1.d50proj"), path));
+        ProjectDocument document;
+        QVERIFY(document.open(path).has_value());
+        QVERIFY(QFile::remove(path));
+        const auto saved = document.save();
+        QVERIFY(saved.has_value());
+        QVERIFY(saved.value().isEmpty());  // nothing was left to back up
+        QVERIFY(QFile::exists(path));
     }
 
     void rejects_invalid_projects_data() {

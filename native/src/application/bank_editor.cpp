@@ -204,7 +204,7 @@ Status BankEditor::initialize(const SlotList& slots) {
     return change("INIT SAW einsetzen", [&selection](BankProject& project) {
         for (const auto index : selection.value()) {
             PatchSlot entry{.patch = Patch::init_saw()};
-            entry.sequence = project.next_sequence++;
+            entry.sequence = project.take_sequence();
             project.slots[index] = std::make_shared<const PatchSlot>(std::move(entry));
         }
         return ok();
@@ -307,7 +307,7 @@ Result<SlotList> BankEditor::place(std::string description, std::vector<PatchSlo
             if (auto replaced = replace_reverbs(project, *reverbs); !replaced) return replaced;
         }
         for (std::size_t index = 0; index < entries.size(); ++index) {
-            entries[index].sequence = project.next_sequence++;
+            entries[index].sequence = project.take_sequence();
             project.slots[targets[index]] = std::make_shared<const PatchSlot>(std::move(entries[index]));
         }
         return ok();

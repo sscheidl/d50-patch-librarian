@@ -270,6 +270,148 @@ TEST("cancellation during a transfer informs the D-50 and closes the ports") {
     CHECK_EQUAL(early.wire->created.load(), 0);
 }
 
+TEST("an ACK that was already waiting never confirms the next block") {
+    for (const auto backend : {winmm, wms}) {
+        Bench bench(backend);
+        // The device stays silent for WSD and the first block, and never stores that block.
+        bench.wire->device.scripted[1] = {};
+        bench.wire->device.scripted[2] = {};
+        bench.wire->clock->schedule(52ms, [&bench] {
+            bench.wire->deliver(bench.wire->device.control(0x43));
+            bench.wire->deliver(bench.wire->device.control(0x43));
+        });
+        const auto result = bench.run(bench.send_request());
+        CHECK(code(result) == ErrorCode::timeout);
+        const auto& report = std::get<SendReport>(result.report);
+        CHECK(report.device_memory == DeviceMemory::possibly_changed);
+        CHECK_EQUAL(report.statistics.data_messages, 0);
+        CHECK_EQUAL(report.statistics.ignored_frames, 1);
+        CHECK(bench.released());
+    }
+}
+
+TEST("answers that arrive while the message is still being sent count") {
+    Bench bench;
+    bench.wire->answers_during_send = true;  // the clock does not advance at all
+    const auto result = bench.run(bench.send_request());
+    CHECK(!result.error);
+    CHECK_EQUAL(std::get<SendReport>(result.report).statistics.ignored_frames, 0);
+    CHECK(bench.wire->device.memory == documented_bank().payload());
+}
+
+// ACK carries no number, so a duplicate that arrives after the next block has left looks
+// like its answer. The surplus shows at the end at the latest and is never a success.
+TEST("a late duplicate ACK is never reported as success") {
+    for (const int message : {1, 2, 70, 137, 138}) {
+        for (const auto lateness : {0ms, 1ms, 3ms}) {
+            Bench bench;
+            auto& wire = *bench.wire;
+            wire.on_receive = [&wire, message, lateness](const int number) {
+                if (number != message) return;
+                wire.clock->schedule(wire.answer_delay + lateness, [&wire] { wire.deliver(wire.device.control(0x43)); });
+            };
+            const auto result = bench.run(bench.send_request());
+            CHECK(code(result) == ErrorCode::protocol_violation);
+            CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::possibly_changed);
+        }
+    }
+}
+
+TEST("no bank data leaves once the total time is up") {
+    // The ACK for WSD arrives exactly at, and after, the limit.
+    for (const auto delay : {2ms, 5ms}) {
+        Bench bench;
+        bench.wire->answer_delay = delay;
+        auto request = bench.send_request();
+        request.limits.total_timeout = 2ms;
+        const auto result = bench.run(request);
+        CHECK(code(result) == ErrorCode::timeout);
+        CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+        CHECK(bench.wire->device.received.back() == bench.wire->device.control(0x4F));
+        CHECK_EQUAL(bench.wire->sent.load(), 2);  // WSD and RJC
+        CHECK(bench.wire->device.memory == ByteVector(bank_payload_size, 0));
+    }
+}
+
+TEST("the total limit also holds when the driver blocks while sending") {
+    Bench bench;
+    auto& wire = *bench.wire;
+    wire.answers_during_send = true;
+    wire.on_receive = [&wire](const int number) {
+        if (number == 1) wire.clock->advance(5s);
+    };
+    auto request = bench.send_request();
+    request.limits.total_timeout = 4s;
+    const auto result = bench.run(request);
+    CHECK(code(result) == ErrorCode::timeout);
+    CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+    CHECK_EQUAL(wire.sent.load(), 2);
+}
+
+TEST("cancelling before the first message sends nothing at all") {
+    for (const bool while_opening : {true, false}) {
+        for (const bool receiving : {true, false}) {
+            Bench bench;
+            const auto cancel = [&bench] { bench.mailbox->request_cancel(); };
+            if (while_opening) bench.wire->on_open = cancel;
+            else bench.wire->clock->schedule(10ms, cancel);
+            const auto result = receiving ? bench.run(bench.receive_request()) : bench.run(bench.send_request());
+            CHECK(code(result) == ErrorCode::cancelled);
+            CHECK_EQUAL(bench.wire->sent.load(), 0);
+            CHECK(bench.released());
+            if (!receiving) CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+        }
+    }
+    Bench preview;
+    preview.wire->on_open = [&preview] { preview.mailbox->request_cancel(); };
+    CHECK(code(preview.run(PreviewPatch{preview.output(), device(0), Patch::init_saw()})) == ErrorCode::cancelled);
+    CHECK_EQUAL(preview.wire->sent.load(), 0);
+    CHECK(preview.released());
+}
+
+TEST("cancellation and loss right behind an ACK stop the next block") {
+    for (const bool loss : {true, false}) {
+        Bench bench;
+        bench.wire->device.scripted[1] = {};
+        bench.wire->clock->schedule(60ms, [&bench, loss] {
+            bench.wire->deliver(bench.wire->device.control(0x43));
+            if (loss) bench.wire->deliver_loss();
+            else bench.mailbox->request_cancel();
+        });
+        const auto result = bench.run(bench.send_request());
+        CHECK(code(result) == (loss ? ErrorCode::data_loss : ErrorCode::cancelled));
+        CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+        CHECK_EQUAL(bench.wire->sent.load(), 2);  // WSD and RJC
+    }
+}
+
+TEST("lost input before the first message sends nothing") {
+    for (const bool overflow : {true, false}) {
+        Bench bench;
+        bench.wire->clock->schedule(10ms, [&bench, overflow] {
+            if (!overflow) return bench.wire->deliver_loss();
+            for (std::size_t count = 0; count <= Mailbox::capacity; ++count) {
+                bench.wire->deliver(bench.wire->device.control(0x43));
+            }
+        });
+        const auto result = bench.run(bench.send_request());
+        CHECK(code(result) == ErrorCode::data_loss);
+        CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+        CHECK_EQUAL(bench.wire->sent.load(), 0);
+        CHECK(bench.released());
+    }
+}
+
+TEST("a bank with undocumented values is refused before any transport exists") {
+    Bench bench;
+    auto request = bench.send_request();
+    request.bank = legacy_golden_bank();
+    const auto result = bench.run(request);
+    CHECK(code(result) == ErrorCode::parameter_out_of_range);
+    CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+    CHECK_EQUAL(bench.wire->created + bench.wire->opened + bench.wire->sent, 0);
+}
+
 TEST("a callback after the job has ended is harmless") {
     Bench bench;
     CHECK(!bench.run(bench.send_request()).error);

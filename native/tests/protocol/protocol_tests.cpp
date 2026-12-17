@@ -30,16 +30,15 @@ struct Bench {
     std::vector<ByteVector> flush() {
         std::vector<ByteVector> sent;
         while (auto frame = session.take_outgoing()) {
-            const auto started = now;
             now += 1ms;
-            session.on_message_sent(started, now);
+            session.on_message_sent(arrivals, now);
             sent.push_back(std::move(*frame));
         }
         return sent;
     }
     std::vector<ByteVector> receive(const ByteVector& frame) {
         now += 1ms;
-        session.on_frame(frame, now, now);
+        session.on_frame(frame, arrivals++, now);
         return flush();
     }
     std::vector<ByteVector> wait(const milliseconds duration) {
@@ -50,6 +49,7 @@ struct Bench {
 
     Session& session;
     TimePoint now{TimePoint{} + 1h};
+    std::uint64_t arrivals{};
 };
 
 std::vector<ByteVector> dump_blocks(const int device_id = 0) {
@@ -110,7 +110,7 @@ TEST("a surplus ACK after the end is not reported as success") {
 TEST("input from before the own message never counts as its answer") {
     BankSender sender(documented_bank(), device(0));
     Bench bench(sender);
-    const auto stale = bench.now - 5ms;
+    const auto stale = bench.arrivals++;
     sender.on_frame(ack, stale, bench.now);
     bench.flush();
     sender.on_frame(ack, stale, bench.now);
@@ -119,6 +119,20 @@ TEST("input from before the own message never counts as its answer") {
     CHECK(!sender.finished());
     CHECK_EQUAL(sender.statistics().ignored_frames, 3);
     CHECK_EQUAL(bench.receive(ack).size(), 1U);
+}
+
+TEST("a block that was never handed over leaves the device memory untouched") {
+    for (const bool expired : {true, false}) {
+        BankSender sender(documented_bank(), device(0), {.total_timeout = 5s});
+        Bench bench(sender);
+        bench.flush();
+        sender.on_frame(ack, bench.arrivals++, bench.now);  // queues the first block
+        if (expired) sender.check_total_limit(TimePoint{} + 1h + 5s);
+        else sender.cancel();
+        CHECK(bench.flush() == Frames{rjc});
+        CHECK(error_of(sender) == (expired ? ErrorCode::timeout : ErrorCode::cancelled));
+        CHECK(sender.device_memory() == DeviceMemory::untouched);
+    }
 }
 
 TEST("ERR repeats a message once and a second ERR ends the transfer") {
@@ -212,8 +226,7 @@ TEST("a rejection counts even if it arrived before the latest own message") {
     BankSender sender(documented_bank(), device(0));
     Bench bench(sender);
     bench.flush();
-    const auto early = bench.now;
-    bench.now += 10ms;
+    const auto early = bench.arrivals++;
     CHECK_EQUAL(bench.receive(ack).size(), 1U);  // the next block is on its way
     sender.on_frame(ack, early, bench.now);      // an old ACK confirms nothing
     CHECK(!sender.finished());
@@ -231,7 +244,7 @@ TEST("foreign, echoed and damaged input never confirms a block") {
     CHECK(bench.receive({0xF0, 0x42, 0x03, 0x14, 0x43, 0xF7}).empty());   // other manufacturer
     CHECK(bench.receive({0xF0, 0x41, 0x03, 0x14, 0x43, 0x00, 0xF7}).empty());
     CHECK(bench.receive(request).empty());                                // MIDI thru
-    sender.on_damaged_frame(ByteVector{0xF0, 0x41, 0x03, 0x14, 0x43}, bench.now, bench.now);
+    sender.on_damaged_frame(ByteVector{0xF0, 0x41, 0x03, 0x14, 0x43}, bench.arrivals++, bench.now);
     CHECK(bench.flush().empty());
     CHECK(!sender.finished());
     CHECK_EQUAL(sender.statistics().ignored_frames, 4);
@@ -333,7 +346,7 @@ TEST("a damaged block is requested again exactly once") {
     bench.receive(wsd);
     CHECK(bench.receive(damaged) == Frames{err});
     CHECK(bench.receive(blocks[0]) == Frames{ack});
-    receiver.on_damaged_frame(truncated, bench.now, bench.now);
+    receiver.on_damaged_frame(truncated, bench.arrivals++, bench.now);
     CHECK(bench.flush() == Frames{err});
     CHECK(bench.receive(damaged) == Frames{rjc});
     CHECK(error_of(receiver) == ErrorCode::invalid_checksum);

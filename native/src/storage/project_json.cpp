@@ -19,7 +19,7 @@ using application::PatchSlot;
 using application::ReverbStatus;
 
 constexpr int schema_version = 1;
-constexpr qint64 max_sequence = std::numeric_limits<qint64>::max() - 1;
+constexpr auto max_sequence = static_cast<qint64>(BankProject::max_sequence);
 
 // Thrown and caught only inside this file: JSON validation is deeply nested and
 // every violation ends the import with one located message.
@@ -138,6 +138,11 @@ const QSet<QString>& project_fields() {
     return fields;
 }
 
+const QSet<QString>& reverb_fields() {
+    static const QSet<QString> fields{QStringLiteral("number"), QStringLiteral("raw")};
+    return fields;
+}
+
 QJsonObject slot_to_json(const BankProject& project, const PatchSlot& slot) {
     const auto device = slot.origin.device_id ? std::optional(slot.origin.device_id->value()) : std::nullopt;
     QJsonObject object{
@@ -217,8 +222,10 @@ LoadedProject project_from_json(const QJsonObject& root) {
 
     const auto reverbs = root.value(QStringLiteral("reverbs"));
     if (!reverbs.isArray()) fail(QStringLiteral("Projekt: Die Reverb-Liste fehlt"));
+    QSet<QString> unknown;
     for (const auto& item : reverbs.toArray()) {
         const auto object = item.toObject();
+        collect_unknown(object, reverb_fields(), unknown);
         const auto number = static_cast<int>(integer(object, QStringLiteral("number"), first_bank_reverb,
                                                      last_bank_reverb, QStringLiteral("Reverb-Eintrag")));
         const auto name = QStringLiteral("Reverb %1").arg(number);
@@ -232,7 +239,6 @@ LoadedProject project_from_json(const QJsonObject& root) {
     if (slots.size() != static_cast<qsizetype>(patch_count)) {
         fail(QStringLiteral("Projekt: Es werden genau 64 Sloteinträge erwartet"));
     }
-    QSet<QString> unknown;
     collect_unknown(root, project_fields(), unknown);
     bool legacy_rating = false;
     bool unknown_reverb_origin = false;

@@ -31,10 +31,13 @@ nur das optionale Feld `reverb_accepted_hash`. Eine neue Schemaversion war desha
   bleibt die Herkunft unbekannt, bis der Nutzer den Reverb der Bank ausdrücklich übernimmt. Ein solcher von 0.4.2 nachträglich
   gespeicherter Hash ist in der Datei nicht von einem echten zu unterscheiden.
 - **Pfade:** Von absoluten Quellpfaden alter Dateien wird nur der Dateiname weitergeführt.
-- **Unbekannte Felder** werden beim Öffnen genannt und beim Speichern nicht übernommen.
+- **Unbekannte Felder** im Projekt, in einem Slot oder in einem Reverb-Eintrag werden beim Öffnen genannt und beim Speichern nicht übernommen.
 - **Sicherung:** Stammt die Datei aus einer anderen Version oder enthält sie unbekannte Felder, legt das erste Speichern am
   selben Ort zuvor `<Name>.backup.d50proj` an. Gelingt die Kopie nicht, wird nicht gespeichert. Vorhandene Sicherungen
   werden nie überschrieben.
+- **Einfügereihenfolge:** `sequence` und `next_sequence` reichen bis 2^63 − 2. Ein neuer Patch erhält immer eine höhere
+  Nummer als alle vorhandenen. An der Obergrenze werden die Slots in gleicher Reihenfolge neu nummeriert.
+- **Wieder lesbar:** Vor dem Schreiben wird das Ergebnis probeweise gelesen. Scheitert das, bleibt die alte Datei stehen.
 - **Atomar:** Geschrieben wird in eine temporäre Datei mit anschließendem Umbenennen, ohne Rückfall auf direktes
   Überschreiben.
 - **Rückweg:** Python 0.4.2 kann native Projekte lesen. Es ignoriert `reverb_accepted_hash` und zeigt dann wieder einen

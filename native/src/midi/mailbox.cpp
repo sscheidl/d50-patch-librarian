@@ -5,11 +5,13 @@
 namespace d50::midi {
 
 void Mailbox::post(const taureon::midi::MidiStreamEvent& event) {
-    const auto at = clock_->now();
+    const auto* lost = std::get_if<taureon::midi::MidiDataLossEvent>(&event.payload);
     {
         const std::scoped_lock lock(mutex_);
-        if (received_.size() >= capacity) overflowed_ = true;
-        else received_.push_back({event, at});
+        const auto arrival = next_arrival_++;
+        if (lost != nullptr && lost->affects_sysex && !loss_) loss_ = lost->reason;
+        if (received_.size() < capacity) received_.push_back({event, arrival});
+        else if (!loss_) loss_ = taureon::midi::MidiDataLossReason::queue_overflow;
     }
     changed_.notify_one();
 }
@@ -28,14 +30,19 @@ bool Mailbox::cancelled() const {
     return cancelled_;
 }
 
-bool Mailbox::overflowed() const {
+std::optional<taureon::midi::MidiDataLossReason> Mailbox::loss() const {
     const std::scoped_lock lock(mutex_);
-    return overflowed_;
+    return loss_;
+}
+
+std::uint64_t Mailbox::next_arrival() const {
+    const std::scoped_lock lock(mutex_);
+    return next_arrival_;
 }
 
 std::vector<Mailbox::Received> Mailbox::wait(const TimePoint until) {
     std::unique_lock lock(mutex_);
-    clock_->wait_until(lock, changed_, until, [this] { return cancelled_ || overflowed_ || !received_.empty(); });
+    clock_->wait_until(lock, changed_, until, [this] { return cancelled_ || loss_ || !received_.empty(); });
     return std::exchange(received_, {});
 }
 

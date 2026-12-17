@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -53,12 +54,19 @@ enum class ReverbStatus {
 // Immutable slots and reverbs are shared, so a project copy is cheap enough to be
 // an undo state and a transfer snapshot.
 struct BankProject {
+    // Largest sequence and counter a project file may hold.
+    static constexpr auto max_sequence = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max() - 1);
+
     std::string label{"Neue Bank"};
     DeviceId device_id;
     std::array<std::shared_ptr<const PatchSlot>, patch_count> slots;  // null = empty slot
     std::map<int, std::shared_ptr<const Reverb>> reverbs;             // any subset of 17..32
     std::string source_name;
     std::uint64_t next_sequence{};
+
+    // The number for a newly added patch: higher than every existing one and never above
+    // max_sequence. At the limit all slots are renumbered in their present order.
+    [[nodiscard]] std::uint64_t take_sequence();
 
     [[nodiscard]] static BankProject from_bank(const Bank& bank, std::string source_name);
 

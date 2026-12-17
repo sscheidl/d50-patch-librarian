@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <optional>
 #include <span>
@@ -53,9 +54,12 @@ struct Statistics {
 // Driver contract:
 // 1. start() once, then send every take_outgoing() frame before anything else and
 //    report it with on_message_sent() or on_send_failed().
-// 2. Pass received frames in order, with the time they arrived.
-// 3. Call on_deadline() when deadline() has passed.
-// 4. Stop when finished().
+// 2. Directly before each take_outgoing() report cancellation and data loss and call
+//    check_total_limit(), so that nothing new leaves after the transfer has to end.
+// 3. Number all input from 0 in the order of arrival and pass received frames in that
+//    order. A clock cannot tell input from before and after a message apart.
+// 4. Call on_deadline() when deadline() has passed.
+// 5. Stop when finished().
 class Session {
 public:
     virtual ~Session() = default;
@@ -63,13 +67,15 @@ public:
     Session& operator=(const Session&) = delete;
 
     virtual void start(TimePoint now) = 0;
-    void on_frame(std::span<const std::uint8_t> frame, TimePoint received_at, TimePoint now);
+    void on_frame(std::span<const std::uint8_t> frame, std::uint64_t arrival, TimePoint now);
     // An interrupted or malformed exclusive message, as reported by the stream parser.
-    void on_damaged_frame(std::span<const std::uint8_t> fragment, TimePoint received_at, TimePoint now);
-    void on_message_sent(TimePoint started_at, TimePoint now);
+    void on_damaged_frame(std::span<const std::uint8_t> fragment, std::uint64_t arrival, TimePoint now);
+    // `next_arrival` is the number of the next input at the moment sending began.
+    void on_message_sent(std::uint64_t next_arrival, TimePoint now);
     void on_send_failed(Error error);
     void on_data_loss(const std::string& detail);
     void on_deadline(TimePoint now);
+    void check_total_limit(TimePoint now);
     void cancel();
 
     [[nodiscard]] std::optional<ByteVector> take_outgoing();
@@ -87,6 +93,8 @@ protected:
     virtual void handle(const D50Message& message, TimePoint now) = 0;
     virtual void handle_damaged(std::optional<Command> command, TimePoint now) = 0;
     virtual void handle_sent(TimePoint now) = 0;
+    // The driver is about to send the next message of a running transfer.
+    virtual void handle_sending() {}
     virtual void handle_timeout(TimePoint now) = 0;
 
     void send(ByteVector frame) { outgoing_.push_back(std::move(frame)); }
@@ -108,12 +116,12 @@ protected:
 
 private:
     [[nodiscard]] bool is_for_this_device(std::span<const std::uint8_t> frame) const noexcept;
-    [[nodiscard]] bool arrived_too_early(std::optional<Command> command, TimePoint received_at);
+    [[nodiscard]] bool arrived_too_early(std::optional<Command> command, std::uint64_t arrival);
 
     std::deque<ByteVector> outgoing_;
     ByteVector last_sent_;
-    std::optional<TimePoint> first_send_started_;
-    std::optional<TimePoint> last_send_started_;
+    std::optional<std::uint64_t> first_answer_;  // lowest arrival number after the first own message
+    std::optional<std::uint64_t> next_answer_;   // the same for the latest own message
     TimePoint step_deadline_{TimePoint::max()};
     TimePoint total_deadline_{TimePoint::max()};
     std::optional<Error> error_;

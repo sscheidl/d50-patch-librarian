@@ -55,6 +55,7 @@ public:
         ++wire_->opened;
         wire_->request = request;
         state_ = engine::TransportState::open;
+        if (wire_->on_open) wire_->on_open();
         return engine::Result<void>::success();
     }
     [[nodiscard]] engine::Result<void> close() override {
@@ -73,7 +74,13 @@ public:
         if (wire_->failing_send != 0 && number >= wire_->failing_send) {
             return engine::Result<void>::failure({engine::MidiErrorCode::transport_disconnected, "unplugged", {}, {}});
         }
-        for (const auto& answer : wire_->device.receive(bytes_of(message))) {
+        const auto answers = wire_->device.receive(bytes_of(message));
+        if (wire_->on_receive) wire_->on_receive(static_cast<int>(wire_->device.received.size()));
+        for (const auto& answer : answers) {
+            if (wire_->answers_during_send) {
+                wire_->deliver(answer);
+                continue;
+            }
             wire_->clock->schedule(wire_->answer_delay, [wire = wire_, answer] { wire->deliver(answer); });
         }
         return engine::Result<void>::success();
@@ -113,6 +120,11 @@ midi::TimePoint SimulatedClock::now() const {
 void SimulatedClock::schedule(const Milliseconds delay, std::function<void()> action) {
     const std::scoped_lock lock(mutex_);
     events_.emplace(now_ + delay, std::move(action));
+}
+
+void SimulatedClock::advance(const Milliseconds duration) {
+    const std::scoped_lock lock(mutex_);
+    now_ += duration;
 }
 
 void SimulatedClock::wait_until(std::unique_lock<std::mutex>& lock, std::condition_variable&,

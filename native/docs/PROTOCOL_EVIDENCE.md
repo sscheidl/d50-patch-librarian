@@ -50,10 +50,16 @@ Automaten sind eigene, konfigurierbare Grenzen.
 | Identische Dublette | erneut bestätigen und zählen, höchstens 32 |
 | Abweichende Wiederholung, fehlende Daten beim EOD, falsche Adresse oder Größe | Ende mit RJC, keine Bank |
 | Andere Device ID oder anderes Gerät | ignorieren und zählen |
-| Eingang, der älter als die eigene letzte Nachricht ist | zählt nicht als Antwort darauf; ein RJC aus der laufenden Sitzung gilt immer |
+| Eingang, der vor dem Senden der eigenen letzten Nachricht ankam | zählt nicht als Antwort darauf, entschieden nach der Reihenfolge des Eingangs, nicht nach der Uhr; ein RJC aus der laufenden Sitzung gilt immer |
+| Abbruch, Datenverlust oder Gesamtfrist | werden direkt vor jeder eigenen Nachricht geprüft; danach geht nur noch ein RJC hinaus. Vor der ersten Nachricht wird gar nichts gesendet |
 | Nach dem letzten ACK | 150 ms Beruhigungszeit; ein überzähliges ACK beim Senden gilt als Fehler, weil ein Block unbestätigt sein kann |
 | RJC bei Abbruch | nur, wenn die Gegenstelle schon beteiligt ist |
 | Verlustmeldung der Engine, volle Warteschlange (4.096) | Übertragung endet mit Fehler |
+
+**Grenze des Protokolls:** ACK trägt keine Nummer. Ein doppeltes ACK, das erst nach dem Senden des nächsten Blocks
+eintrifft, ist von der echten Antwort nicht zu unterscheiden. Bestätigt der D-50 danach alles Weitere, bleibt am Ende ein
+ACK übrig und die Übertragung gilt als gescheitert. Ging gleichzeitig genau eine Bestätigung verloren, fällt das nicht
+auf. Sicherheit gibt nur das Zurücklesen der Bank.
 
 Nach einem Fehler beim Senden meldet das Ergebnis, ob schon Bankdaten unterwegs waren (`DeviceMemory`). Es gibt keinen
 automatischen zweiten Versuch.

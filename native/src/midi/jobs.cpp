@@ -69,6 +69,8 @@ Result<engine::NativeMidiMessage> to_native(const ByteVector& frame, const Route
     return message;
 }
 
+Error cancelled_error() { return {ErrorCode::cancelled, "Die Übertragung wurde abgebrochen"}; }
+
 // Owns an open connection. The destructor closes it if close() was not called.
 class Connection {
 public:
@@ -178,6 +180,10 @@ public:
         }
         const auto connection = connect(std::nullopt, request.transmit, result);
         if (!connection) return result;
+        if (mailbox_->cancelled()) {
+            finish(*connection, result);
+            return failed(std::move(result), cancelled_error());
+        }
 
         std::vector<engine::NativeMidiMessage> native;
         for (const auto& frame : messages.value()) {
@@ -193,6 +199,11 @@ public:
 
     JobResult operator()(const SendBank& request) {
         JobResult result;
+        result.report = SendReport{};
+        // The last line of defence before the device memory; callers have checked already.
+        if (const auto issues = request.bank.parameter_issues(); !issues.empty()) {
+            return failed(std::move(result), {ErrorCode::parameter_out_of_range, issues.front().describe()});
+        }
         protocol::BankSender sender(request.bank, request.device, request.limits);
         run(sender, request.receive, request.transmit, result);
         result.report = SendReport{sender.device_memory(), sender.statistics()};
@@ -222,7 +233,7 @@ private:
             return nullptr;
         }
         if (mailbox_->cancelled()) {
-            result.error = Error{ErrorCode::cancelled, "Die Übertragung wurde abgebrochen"};
+            result.error = cancelled_error();
             return nullptr;
         }
         auto connection = Connection::open(factory_, receive, transmit, mailbox_);
@@ -279,7 +290,7 @@ private:
         std::size_t discarded = 0;
         for (;;) {
             const auto now = mailbox_->now();
-            if (now >= limit || mailbox_->cancelled() || mailbox_->overflowed()) break;
+            if (now >= limit || mailbox_->cancelled() || mailbox_->loss()) break;
             const auto events = mailbox_->wait(std::min(limit, now + flush_quiet_time));
             if (events.empty()) break;
             discarded += events.size();
@@ -301,15 +312,26 @@ private:
         observer_.progress(session.progress());
     }
 
+    // Ends the session if it must not go on. A finished session ignores this, so its last
+    // RJC still leaves.
+    void enforce_limits(protocol::Session& session) {
+        if (mailbox_->cancelled()) session.cancel();
+        if (const auto loss = mailbox_->loss()) session.on_data_loss(describe(*loss));
+        session.check_total_limit(mailbox_->now());
+    }
+
     // Sends everything the session has queued. A failed send ends the session, which may
     // queue one last RJC; if that fails too, the line is gone and there is nothing to add.
     void send_pending(protocol::Session& session, Connection& connection) {
         bool failed_before = false;
-        while (const auto frame = session.take_outgoing()) {
-            const auto started = mailbox_->now();
+        for (;;) {
+            enforce_limits(session);
+            const auto frame = session.take_outgoing();
+            if (!frame) return;
+            const auto next_arrival = mailbox_->next_arrival();
             const auto sent = connection.send(*frame);
             if (sent) {
-                session.on_message_sent(started, mailbox_->now());
+                session.on_message_sent(next_arrival, mailbox_->now());
             } else if (!std::exchange(failed_before, true)) {
                 session.on_send_failed(sent.error());
             } else {
@@ -325,8 +347,7 @@ private:
         publish(session);
         while (!session.finished()) {
             const auto events = mailbox_->wait(session.deadline());
-            if (mailbox_->cancelled()) session.cancel();
-            if (mailbox_->overflowed()) session.on_data_loss("Warteschlange übergelaufen");
+            enforce_limits(session);
             for (const auto& received : events) {
                 deliver(session, connection, capture, received);
             }
@@ -338,15 +359,12 @@ private:
 
     void deliver(protocol::Session& session, Connection& connection, taureon::sysex::SysExCaptureSession& capture,
                  const Mailbox::Received& received) {
-        if (const auto* loss = std::get_if<engine::MidiDataLossEvent>(&received.event.payload)) {
-            if (loss->affects_sysex) session.on_data_loss(describe(loss->reason));
-        }
         for (const auto& frame : capture.consume(received.event)) {
             const auto now = mailbox_->now();
             if (frame.status == taureon::sysex::SysExFrameStatus::complete && !frame.affected_by_data_loss) {
-                session.on_frame(frame.bytes, received.at, now);
+                session.on_frame(frame.bytes, received.arrival, now);
             } else {
-                session.on_damaged_frame(frame.bytes, received.at, now);
+                session.on_damaged_frame(frame.bytes, received.arrival, now);
             }
             // Each answer leaves before the next frame is judged.
             send_pending(session, connection);
