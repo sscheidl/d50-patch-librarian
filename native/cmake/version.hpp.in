@@ -1,0 +1,8 @@
+#pragma once
+
+namespace d50 {
+
+inline constexpr char version[] = "@D50_VERSION@";
+inline constexpr char engine_revision[] = "@D50_ENGINE_REVISION@";
+
+}  // namespace d50

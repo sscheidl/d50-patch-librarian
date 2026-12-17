@@ -6,8 +6,8 @@ Stand: 2026-12-17 · Branch `claude/native-v1-port` · Draft-PR #4 · Issue #3
 |---|---|---|
 | 0 Inventar und Architektur | umgesetzt | ADR 0001, `PROTOCOL_EVIDENCE.md`, CMake-Gerüst, Engine-Pin |
 | 1 Core und Codec | umgesetzt | `d50_codec_tests`, `d50_bank_tests`, `d50_python_differential` |
-| 2 Projekt und Anwendung | in Arbeit | – |
-| 3 Qt-Desktop | offen | – |
+| 2 Projekt und Anwendung | umgesetzt | `d50_application_tests`, `d50_storage_tests`, `PROJECT_FORMAT.md` |
+| 3 Qt-Desktop | in Arbeit | – |
 | 4 Engine-Integration | offen | – |
 | 5 D-50-Protokoll | offen | – |
 | 6 Release Engineering | offen | – |
