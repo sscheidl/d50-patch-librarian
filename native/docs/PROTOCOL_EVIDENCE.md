@@ -40,6 +40,24 @@ Spezifikationslücken: Das Dokument druckt das Ende von ACK/EOD/ERR/RJC als `7FH
 Definition von EOX und wird als Druckfehler für `F7H` behandelt. Antwortfristen nennt die Quelle nicht; die Fristen der
 Automaten sind eigene, konfigurierbare Grenzen.
 
+### Regeln der Automaten
+
+| Thema | Verhalten |
+|---|---|
+| Fristen | Beginn 90 s, Antwort 8 s, gesamt 180 s; eigene Wahl, in `protocol::Limits` einstellbar |
+| ERR beim Senden | letzte Nachricht einmal wiederholen, beim zweiten ERR RJC; höchstens 8 Wiederholungen je Übertragung |
+| Beschädigter DAT beim Empfang | einmal ERR, danach RJC |
+| Identische Dublette | erneut bestätigen und zählen, höchstens 32 |
+| Abweichende Wiederholung, fehlende Daten beim EOD, falsche Adresse oder Größe | Ende mit RJC, keine Bank |
+| Andere Device ID oder anderes Gerät | ignorieren und zählen |
+| Eingang, der älter als die eigene letzte Nachricht ist | zählt nicht als Antwort darauf |
+| Nach dem letzten ACK | 150 ms Beruhigungszeit; ein überzähliges ACK beim Senden gilt als Fehler, weil ein Block unbestätigt sein kann |
+| RJC bei Abbruch | nur, wenn die Gegenstelle schon beteiligt ist |
+| Verlustmeldung der Engine, volle Warteschlange (4.096) | Übertragung endet mit Fehler |
+
+Nach einem Fehler beim Senden meldet das Ergebnis, ob schon Bankdaten unterwegs waren (`DeviceMemory`). Es gibt keinen
+automatischen zweiten Versuch.
+
 ## Speicherkarte
 
 | Bereich | Adresse | Größe |
