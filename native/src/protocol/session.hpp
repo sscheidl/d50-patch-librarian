@@ -130,13 +130,17 @@ protected:
 
 private:
     [[nodiscard]] bool is_for_this_device(std::span<const std::uint8_t> frame) const noexcept;
+    // For input after a failure: a valid RJC of the peer makes our own unsent one pointless.
+    void withdraw_own_rejection(std::span<const std::uint8_t> frame, std::uint64_t began);
     // Whether the input belongs to the current step; if not, it is dealt with here.
     [[nodiscard]] bool counts(std::optional<Command> command, std::uint64_t began, TimePoint arrived);
 
     std::deque<ByteVector> outgoing_;
     ByteVector last_sent_;
-    std::optional<std::uint64_t> first_answer_;  // lowest arrival number after the first own message
-    std::optional<std::uint64_t> next_answer_;   // the same for the latest own message
+    // Lowest arrival number that belongs to the conversation: from the first own message or
+    // the peer's announcement on. RJC counts from here.
+    std::optional<std::uint64_t> conversation_;
+    std::optional<std::uint64_t> next_answer_;  // lowest one after the latest own message
     TimePoint step_deadline_{TimePoint::max()};
     TimePoint total_deadline_{TimePoint::max()};
     std::optional<Error> error_;

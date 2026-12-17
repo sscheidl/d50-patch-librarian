@@ -250,6 +250,49 @@ TEST("while a block waits to be sent only a rejection counts") {
     CHECK(sender.device_memory() == DeviceMemory::untouched);
 }
 
+TEST("a rejection voids our own one as long as it has not left") {
+    for (const bool stale : {true, false}) {
+        BankSender sender(documented_bank(), device(0));
+        Bench bench(sender);
+        const auto early = bench.arrivals++;
+        bench.flush();
+        sender.on_send_failed({ErrorCode::transport_error, "unplugged"});
+        REQUIRE(sender.has_outgoing());
+        sender.on_frame(control(0x4F, 1), bench.arrivals++, bench.now);  // other device
+        sender.on_frame(ack, bench.arrivals++, bench.now);
+        REQUIRE(sender.has_outgoing());
+        sender.on_frame(rjc, stale ? early : bench.arrivals++, bench.now);
+        CHECK(bench.flush() == (stale ? Frames{rjc} : Frames{}));
+        CHECK(sender.finished());
+        CHECK(error_of(sender) == (stale ? ErrorCode::transport_error : ErrorCode::rejected));
+    }
+}
+
+TEST("a rejection counts from the announcement of a dump on") {
+    const auto full = Address::from_linear(static_cast<std::uint32_t>(bank_payload_size));
+    for (const auto& request : {wsd, build_range_message(Command::want_to_send, device(0), temporary_start, full)}) {
+        BankReceiver receiver(device(0));
+        Bench bench(receiver);
+        receiver.on_frame(rjc, bench.arrivals++, bench.now);  // belongs to nothing
+        CHECK(!receiver.finished());
+        receiver.on_frame(request, bench.arrivals++, bench.now);
+        REQUIRE(receiver.has_outgoing());
+        receiver.on_frame(rjc, bench.arrivals++, bench.now);
+        CHECK(bench.flush().empty());
+        CHECK(receiver.finished());
+        CHECK(error_of(receiver) == ErrorCode::rejected);
+    }
+    BankReceiver receiver(device(0));
+    Bench bench(receiver);
+    const auto announced = bench.arrivals++;
+    const auto rejected = bench.arrivals++;
+    receiver.on_frame(wsd, announced, bench.now);
+    CHECK(bench.flush() == Frames{ack});
+    receiver.on_frame(rjc, rejected, bench.now);  // arrived before the ACK left, read after it
+    CHECK(bench.flush().empty());
+    CHECK(error_of(receiver) == ErrorCode::rejected);
+}
+
 TEST("an answer counts by the time it arrived") {
     for (const bool in_time : {true, false}) {
         BankSender sender(documented_bank(), device(0));

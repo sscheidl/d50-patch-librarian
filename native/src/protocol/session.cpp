@@ -23,11 +23,11 @@ bool Session::is_for_this_device(const std::span<const std::uint8_t> frame) cons
 }
 
 bool Session::counts(const std::optional<Command> command, const std::uint64_t began, const TimePoint arrived) {
-    // RJC is no answer: from the first own message on it ends the communication at any time.
+    // RJC is no answer: once the conversation has begun it ends it at any time.
     const bool rejection = command == Command::rejection;
-    const auto& earliest = rejection ? first_answer_ : next_answer_;
+    const auto& earliest = rejection ? conversation_ : next_answer_;
     // While an own message still waits to be sent, nothing can be its answer.
-    const bool awaiting_own_message = has_outgoing() && !(rejection && first_answer_);
+    const bool awaiting_own_message = has_outgoing() && !(rejection && conversation_);
     if (awaiting_own_message || (earliest && began < *earliest)) {
         ignore("begann vor der eigenen Nachricht");
         return false;
@@ -40,8 +40,17 @@ bool Session::counts(const std::optional<Command> command, const std::uint64_t b
     return true;
 }
 
+void Session::withdraw_own_rejection(const std::span<const std::uint8_t> frame, const std::uint64_t began) {
+    const bool rejected = is_for_this_device(frame) && command_of(frame) == Command::rejection &&
+                          parse_d50_message(frame).has_value();
+    if (!has_outgoing() || !rejected || !conversation_ || began < *conversation_) return;
+    outgoing_.clear();
+    error_ = {ErrorCode::rejected, "Der D-50 hat die Übertragung abgebrochen (RJC)"};
+    log("Der D-50 hat bereits abgebrochen (RJC), das eigene Abbruchsignal entfällt");
+}
+
 void Session::on_frame(const std::span<const std::uint8_t> frame, const std::uint64_t began, const TimePoint arrived) {
-    if (finished_) return;
+    if (finished_) return withdraw_own_rejection(frame, began);
     if (!is_for_this_device(frame)) return ignore("anderes Gerät, Modell oder andere Device ID");
     if (std::equal(frame.begin(), frame.end(), last_sent_.begin(), last_sent_.end()) &&
         command_of(frame) != Command::acknowledge) {
@@ -55,6 +64,7 @@ void Session::on_frame(const std::span<const std::uint8_t> frame, const std::uin
         return handle_damaged(command_of(frame), arrived);
     }
     handle(message.value(), arrived);
+    if (peer_engaged_ && !conversation_) conversation_ = began;
 }
 
 void Session::on_damaged_frame(const std::span<const std::uint8_t> fragment, const std::uint64_t began,
@@ -69,7 +79,7 @@ void Session::on_damaged_frame(const std::span<const std::uint8_t> fragment, con
 
 void Session::on_message_sent(const std::uint64_t next_arrival, const TimePoint now) {
     next_answer_ = next_arrival;
-    if (!first_answer_) first_answer_ = next_arrival;
+    if (!conversation_) conversation_ = next_arrival;
     peer_engaged_ = true;
     if (!finished_) handle_sent(now);
 }

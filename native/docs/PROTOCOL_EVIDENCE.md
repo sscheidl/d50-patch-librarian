@@ -51,7 +51,7 @@ Automaten sind eigene, konfigurierbare Grenzen.
 | Abweichende Wiederholung, fehlende Daten beim EOD, falsche Adresse oder Größe | Ende mit RJC, keine Bank |
 | Andere Device ID oder anderes Gerät | ignorieren und zählen |
 | Eingang, der vor dem Senden der eigenen letzten Nachricht begann | zählt nicht als Antwort darauf, auch wenn sein Ende später eintrifft. Entschieden wird nach der Reihenfolge des Eingangs, nicht nach der Uhr |
-| RJC aus der laufenden Sitzung | gilt immer. Vor jeder eigenen Nachricht wird alles ausgewertet, was schon eingetroffen ist; ein wartendes RJC verhindert den nächsten Block |
+| RJC aus der laufenden Sitzung | gilt immer und wird nie beantwortet. Die Sitzung beginnt beim Senden mit der ersten eigenen Nachricht, beim Empfangen mit der Ankündigung (WSD) des D-50. Ein wartendes RJC ersetzt auch einen eigenen Abbruch, dessen RJC noch nicht gesendet ist; das Ergebnis lautet dann „zurückgewiesen“, die erste Ursache steht im Protokoll. Vor jeder eigenen Nachricht wird alles ausgewertet, was schon eingetroffen ist; ein wartendes RJC verhindert den nächsten Block |
 | Antwortfrist | es zählt, wann das letzte Byte der Antwort beim Programm eintraf, nicht wann es ausgewertet wurde. Rechtzeitig eingetroffen gilt auch bei später Auswertung; genau zur Frist oder danach gilt als keine Antwort. Ausnahmen: RJC und die Beruhigungszeit am Ende, dort zählt auch später Eingang als Befund |
 | Abbruch, Datenverlust oder Gesamtfrist | werden direkt vor jeder eigenen Nachricht geprüft; danach geht nur noch ein RJC hinaus. Vor der ersten Nachricht wird gar nichts gesendet |
 | Nach dem letzten ACK | 150 ms Beruhigungszeit; ein überzähliges ACK beim Senden gilt als Fehler, weil ein Block unbestätigt sein kann |

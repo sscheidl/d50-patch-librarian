@@ -399,6 +399,64 @@ TEST("a rejection that is already waiting stops the next block") {
     }
 }
 
+TEST("a waiting rejection also replaces an abort of our own") {
+    for (const auto backend : {winmm, wms}) {
+        for (const bool late : {true, false}) {  // a late ACK, or ERR without a repetition left
+            Bench bench(backend);
+            auto& wire = *bench.wire;
+            wire.device.scripted[1] = {};
+            auto request = bench.send_request();
+            if (late) request.limits.response_timeout = 2ms;
+            else request.limits.max_error_retries = 0;
+            wire.clock->schedule(52ms, [&wire, late] {
+                if (late) wire.clock->advance(3ms);
+                wire.deliver(wire.device.control(late ? 0x43 : 0x4E));
+                wire.deliver(wire.device.control(0x4F));
+            });
+            const auto result = bench.run(request);
+            CHECK(code(result) == ErrorCode::rejected);
+            CHECK(std::get<SendReport>(result.report).device_memory == DeviceMemory::untouched);
+            CHECK_EQUAL(wire.sent.load(), 1);  // WSD only
+            CHECK(bench.released());
+        }
+    }
+}
+
+TEST("a foreign or invalid rejection does not replace our own abort") {
+    for (const auto& rejection : {ByteVector{0xF0, 0x41, 0x01, 0x14, 0x4F, 0xF7},
+                                  ByteVector{0xF0, 0x41, 0x00, 0x14, 0x4F, 0x00, 0xF7}}) {
+        Bench bench;
+        auto& wire = *bench.wire;
+        wire.device.scripted[1] = {};
+        auto request = bench.send_request();
+        request.limits.response_timeout = 2ms;
+        wire.clock->schedule(52ms, [&wire, rejection] {
+            wire.clock->advance(3ms);
+            wire.deliver(wire.device.control(0x43));
+            wire.deliver(rejection);
+        });
+        CHECK(code(bench.run(request)) == ErrorCode::timeout);
+        CHECK_EQUAL(wire.sent.load(), 2);
+        CHECK(wire.device.received.back() == wire.device.control(0x4F));
+    }
+}
+
+TEST("a dump that is announced and rejected at once is not answered") {
+    for (const auto backend : {winmm, wms}) {
+        Bench bench(backend);
+        auto& wire = *bench.wire;
+        wire.clock->schedule(1s, [&wire] {
+            wire.deliver(wire.device.start_dump());
+            wire.deliver(wire.device.control(0x4F));
+        });
+        const auto result = bench.run(bench.receive_request());
+        CHECK(code(result) == ErrorCode::rejected);
+        CHECK(!std::get<ReceiveReport>(result.report).bank);
+        CHECK_EQUAL(wire.sent.load(), 0);
+        CHECK(bench.released());
+    }
+}
+
 TEST("a foreign or invalid rejection behind an ACK does not stop the transfer") {
     for (const auto& rejection : {ByteVector{0xF0, 0x41, 0x01, 0x14, 0x4F, 0xF7},           // other device ID
                                   ByteVector{0xF0, 0x41, 0x00, 0x14, 0x4F, 0x00, 0xF7}}) {  // not a valid RJC
