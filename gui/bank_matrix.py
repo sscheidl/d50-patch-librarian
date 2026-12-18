@@ -8,6 +8,8 @@ from tkinter import ttk
 
 from domain.project import BankProject
 
+from .theme import BORDER, CARD, GOLD, HOVER, MUTED, PANEL, SELECTION, TEXT, WARNING_SURFACE
+
 SelectionCallback = Callable[[set[int]], None]
 IndexCallback = Callable[[int], None]
 MoveCallback = Callable[[int, int], None]
@@ -46,8 +48,10 @@ class BankMatrix(ttk.Frame):
                     anchor="nw",
                     justify="left",
                     wraplength=88,
-                    relief=tk.RAISED,
-                    borderwidth=1,
+                    relief=tk.FLAT,
+                    borderwidth=0,
+                    highlightthickness=2,
+                    highlightcolor=GOLD,
                     padx=7,
                     pady=6,
                     takefocus=True,
@@ -128,28 +132,22 @@ class BankMatrix(ttk.Frame):
             slot_label = f"{row + 1}-{column + 1}"
             if slot is None:
                 text = f"{slot_label}\n— leer —"
-                background = "#f1f1f1"
-                foreground = "#777777"
+                background = PANEL
+                foreground = MUTED
             else:
                 warning = " !" if slot.patch.reverb_type >= 17 else ""
                 text = (
                     f"{slot_label}  R{slot.patch.reverb_type:02d}{warning}\n"
                     f"{slot.patch.name or '(ohne Namen)'}"
                 )
-                background = "#fff3cd" if warning else "#ffffff"
-                foreground = "#202020"
-            if index in self.selected:
-                background = "#cfe2ff"
-                relief = tk.SUNKEN
-                borderwidth = 2
-            else:
-                relief = tk.RAISED
-                borderwidth = 1
+                background = WARNING_SURFACE if warning else CARD
+                foreground = GOLD if warning else TEXT
+            selected = index in self.selected
             button.configure(
                 text=text,
-                background=background,
-                activebackground="#b6d4fe",
+                background=SELECTION if selected else background,
+                activebackground=SELECTION if selected else HOVER,
                 foreground=foreground,
-                relief=relief,
-                borderwidth=borderwidth,
+                activeforeground=foreground,
+                highlightbackground=GOLD if selected else BORDER,
             )
