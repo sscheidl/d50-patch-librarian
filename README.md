@@ -1,5 +1,9 @@
 # D-50 Patch Librarian
 
+> **Zwei Stände in diesem Repository:** Dieses Dokument beschreibt die veröffentlichte Python-Beta. Unter
+> [`native/`](native/README.md) entsteht eine neue Windows-Version in C++ und Qt. Sie ist experimentell und nicht
+> freigegeben.
+
 Windows-Patch-Librarian für den Roland D-50. Version `0.2.1` implementiert die im Bauplan
 definierten **Phasen 1 und 2**: einen strikt validierenden SysEx-Codec sowie einen grafischen
 8×8-Bankeditor mit Projekt-, Import-, Export- und Undo/Redo-Workflow.
