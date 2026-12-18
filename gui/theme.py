@@ -74,12 +74,16 @@ def apply_theme(root: tk.Tk) -> ttk.Style:
         selectbackground=GOLD, selectforeground=INK, focuscolor=GOLD,
     )
     style.configure("TNotebook", background=BACKGROUND, bordercolor=BORDER)
-    style.configure("TNotebook.Tab", background=SURFACE)
+    # clam gives the selected tab more padding than the others, so the tab row
+    # jumped on every switch. Same padding and no expansion for every state.
+    style.configure("TNotebook.Tab", background=SURFACE, padding=(10, 4))
     style.map(
         "TNotebook.Tab",
         background=[("selected", CARD), ("active", HOVER)],
         foreground=[("disabled", DISABLED), ("selected", GOLD), ("!selected", TEXT)],
         lightcolor=[("selected", GOLD)],
+        padding=[("selected", (10, 4))],
+        expand=[("selected", (0, 0, 0, 0))],
     )
     style.configure("TLabelframe", bordercolor=BORDER, borderwidth=1)
     style.configure("TLabelframe.Label", foreground=BLUE)
