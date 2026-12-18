@@ -5,6 +5,8 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from .theme import MUTED
+
 from app.i18n import tr
 
 
@@ -16,7 +18,7 @@ class MidiTransferTab(ttk.Frame):
             self,
             text=tr("phase3"),
             font=("Segoe UI", 11),
-            foreground="#555555",
+            foreground=MUTED,
         ).pack(anchor="w", pady=(8, 20))
         box = ttk.LabelFrame(self, text="Geplanter sicherer Workflow", padding=16)
         box.pack(fill="x")

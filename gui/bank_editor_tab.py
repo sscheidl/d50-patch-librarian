@@ -6,6 +6,8 @@ from collections.abc import Callable
 import tkinter as tk
 from tkinter import ttk
 
+from .theme import MUTED
+
 from domain.project import BankProject
 
 from .bank_matrix import BankMatrix
@@ -46,7 +48,7 @@ class BankEditorTab(ttk.Frame):
         )
         ttk.Label(source, textvariable=self.patch_count_var).pack(anchor="w", pady=(8, 0))
         ttk.Label(source, textvariable=self.reverb_var, wraplength=205).pack(anchor="w", pady=(4, 0))
-        ttk.Label(source, textvariable=self.source_var, foreground="#555555", wraplength=205).pack(
+        ttk.Label(source, textvariable=self.source_var, foreground=MUTED, wraplength=205).pack(
             anchor="w", pady=(4, 14)
         )
         ttk.Separator(source).pack(fill="x", pady=4)
@@ -60,7 +62,7 @@ class BankEditorTab(ttk.Frame):
                 "Tipp:\nStrg/Shift = Mehrfachauswahl\n"
                 "Ziehen = Verschieben/Tauschen\nF2 = Umbenennen\nEntf = Slot leeren"
             ),
-            foreground="#555555",
+            foreground=MUTED,
             justify="left",
         ).pack(anchor="w")
 

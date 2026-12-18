@@ -9,6 +9,8 @@ from tkinter.simpledialog import Dialog
 from d50.charset import ALLOWED_CHARACTERS, validate_name
 from domain.errors import D50ValidationError
 
+from ..theme import MUTED, RED
+
 
 class RenameDialog(Dialog):
     def __init__(self, parent: tk.Misc, initial_name: str) -> None:
@@ -25,12 +27,12 @@ class RenameDialog(Dialog):
         entry.grid(row=1, column=0, sticky="ew", pady=(4, 2))
         info = ttk.Frame(master)
         info.grid(row=2, column=0, sticky="ew")
-        ttk.Label(info, textvariable=self.error_var, foreground="#a00000").pack(side="left")
+        ttk.Label(info, textvariable=self.error_var, foreground=RED).pack(side="left")
         ttk.Label(info, textvariable=self.count_var).pack(side="right")
         ttk.Label(
             master,
             text="Zulässig: Leerzeichen, A–Z, a–z, 0–9 und -",
-            foreground="#555555",
+            foreground=MUTED,
         ).grid(row=3, column=0, sticky="w", pady=(8, 0))
         master.columnconfigure(0, weight=1)
         self.name_var.trace_add("write", self._update_validation)

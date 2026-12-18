@@ -8,6 +8,8 @@ from tkinter import ttk
 
 from domain.project import BankProject
 
+from .theme import BORDER, CARD, GOLD, HOVER, MUTED, PANEL, SELECTION, TEXT, WARNING_SURFACE
+
 SelectionCallback = Callable[[set[int]], None]
 IndexCallback = Callable[[int], None]
 MoveCallback = Callable[[int, int], None]
@@ -32,6 +34,9 @@ class BankMatrix(ttk.Frame):
         self.anchor = 0
         self.drag_source: int | None = None
         self.buttons: list[tk.Button] = []
+        # A native Windows button draws no highlight ring, so each slot sits in a
+        # frame whose background is the visible border (gold when selected).
+        self.frames: list[tk.Frame] = []
         self._widget_indices: dict[tk.Misc, int] = {}
 
         for row in range(8):
@@ -39,26 +44,33 @@ class BankMatrix(ttk.Frame):
             self.columnconfigure(row, weight=1, uniform="slots")
             for column in range(8):
                 index = row * 8 + column
+                frame = tk.Frame(self, background=BORDER, borderwidth=0, highlightthickness=0)
+                frame.grid(row=row, column=column, sticky="nsew", padx=2, pady=2)
+                frame.rowconfigure(0, weight=1)
+                frame.columnconfigure(0, weight=1)
                 button = tk.Button(
-                    self,
+                    frame,
                     text="",
                     font=("Segoe UI", 9),
                     anchor="nw",
                     justify="left",
                     wraplength=88,
-                    relief=tk.RAISED,
-                    borderwidth=1,
+                    relief=tk.FLAT,
+                    borderwidth=0,
+                    highlightthickness=0,
                     padx=7,
                     pady=6,
                     takefocus=True,
                 )
-                button.grid(row=row, column=column, sticky="nsew", padx=2, pady=2)
+                button.grid(row=0, column=0, sticky="nsew", padx=2, pady=2)
                 button.bind("<ButtonPress-1>", lambda event, i=index: self._press(event, i))
                 button.bind("<ButtonRelease-1>", lambda event, i=index: self._release(event, i))
                 button.bind("<Double-Button-1>", lambda _event, i=index: self.on_activate(i))
                 button.bind("<Button-3>", lambda event, i=index: self._context(event, i))
                 self.buttons.append(button)
+                self.frames.append(frame)
                 self._widget_indices[button] = index
+                self._widget_indices[frame] = index
 
     def set_selection(self, indices: set[int] | list[int] | tuple[int, ...], *, notify: bool = True) -> None:
         normalized = {index for index in indices if 0 <= index < 64}
@@ -128,28 +140,22 @@ class BankMatrix(ttk.Frame):
             slot_label = f"{row + 1}-{column + 1}"
             if slot is None:
                 text = f"{slot_label}\n— leer —"
-                background = "#f1f1f1"
-                foreground = "#777777"
+                background = PANEL
+                foreground = MUTED
             else:
                 warning = " !" if slot.patch.reverb_type >= 17 else ""
                 text = (
                     f"{slot_label}  R{slot.patch.reverb_type:02d}{warning}\n"
                     f"{slot.patch.name or '(ohne Namen)'}"
                 )
-                background = "#fff3cd" if warning else "#ffffff"
-                foreground = "#202020"
-            if index in self.selected:
-                background = "#cfe2ff"
-                relief = tk.SUNKEN
-                borderwidth = 2
-            else:
-                relief = tk.RAISED
-                borderwidth = 1
+                background = WARNING_SURFACE if warning else CARD
+                foreground = GOLD if warning else TEXT
+            selected = index in self.selected
             button.configure(
                 text=text,
-                background=background,
-                activebackground="#b6d4fe",
+                background=SELECTION if selected else background,
+                activebackground=SELECTION if selected else HOVER,
                 foreground=foreground,
-                relief=relief,
-                borderwidth=borderwidth,
+                activeforeground=foreground,
             )
+            self.frames[index].configure(background=GOLD if selected else BORDER)
