@@ -42,6 +42,33 @@ def test_phase2_window_builds_matrix_and_displays_bank(valid_bank_bytes: bytes, 
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows desktop smoke test")
+def test_status_stays_visible_at_start_and_minimum_size(tk_root: tk.Tk) -> None:
+    root = tk_root
+    try:
+        app = MainWindow(root)
+        root.deiconify()
+        app.notebook.select(app.midi_tab)
+        for size in (None, root.minsize()):
+            if size is not None:
+                root.geometry(f"{size[0]}x{size[1]}")
+            root.update()
+            status_bottom = app.status.winfo_rooty() + app.status.winfo_height()
+            assert app.status.winfo_height() >= app.status.winfo_reqheight()
+            assert status_bottom <= root.winfo_rooty() + root.winfo_height()
+            frame = app.midi_tab.progress.master
+            assert frame.winfo_height() >= frame.winfo_reqheight()
+            assert frame.winfo_rooty() + frame.winfo_height() <= app.midi_tab.winfo_rooty() + app.midi_tab.winfo_height()
+    finally:
+        root.withdraw()
+        try:
+            root.after_cancel(app._midi_poll_id)
+        except (AttributeError, tk.TclError):
+            pass
+        for child in root.winfo_children():
+            child.destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows desktop smoke test")
 def test_matrix_drag_threshold_prevents_jitter_and_moves_once(
     valid_bank_bytes: bytes,
     tk_root: tk.Tk,

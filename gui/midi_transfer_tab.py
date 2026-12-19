@@ -21,7 +21,7 @@ class MidiTransferTab(ttk.Frame):
         on_receive_bank: Callable[[], None],
         on_cancel: Callable[[], None],
     ) -> None:
-        super().__init__(master, padding=24)
+        super().__init__(master, padding=(24, 14))
         self.output_port_var = tk.StringVar()
         self.input_port_var = tk.StringVar()
         self.device_id_var = tk.StringVar(value=f"{DEFAULT_DEVICE_ID:02X}")
@@ -42,7 +42,7 @@ class MidiTransferTab(ttk.Frame):
             ),
             foreground=MUTED,
             wraplength=900,
-        ).pack(anchor="w", pady=(8, 20))
+        ).pack(anchor="w", pady=(4, 12))
 
         connection = ttk.LabelFrame(self, text="Bidirektionale MIDI-Verbindung", padding=14)
         connection.pack(fill="x")
@@ -90,7 +90,7 @@ class MidiTransferTab(ttk.Frame):
         self.preview_delay_box.grid(row=2, column=3, sticky="w", padx=3, pady=(10, 0))
 
         bank_frame = ttk.LabelFrame(self, text="Aktuelle Arbeitsbank", padding=14)
-        bank_frame.pack(fill="x", pady=(14, 0))
+        bank_frame.pack(fill="x", pady=(10, 0))
         ttk.Label(bank_frame, textvariable=self.bank_var, font=("Segoe UI Semibold", 11)).pack(anchor="w")
         buttons = ttk.Frame(bank_frame)
         buttons.pack(fill="x", pady=(12, 0))
@@ -101,21 +101,8 @@ class MidiTransferTab(ttk.Frame):
         self.cancel_button = ttk.Button(buttons, text="Abbrechen", command=on_cancel, state="disabled")
         self.cancel_button.pack(side="right")
 
-        preparation = ttk.LabelFrame(self, text="D-50 vorbereiten", padding=14)
-        preparation.pack(fill="x", pady=(14, 0))
-        ttk.Label(
-            preparation,
-            text=(
-                "Senden: Bank sichern, Memory Protect ausschalten und den D-50 in DATA TRANSFER → B.Load bereitstellen.\n"
-                "Empfangen: zuerst hier den Empfang starten, dann am D-50 DATA TRANSFER → B.Dump auslösen.\n"
-                "Für den Handshake müssen MIDI IN und MIDI OUT verbunden sein; Basic Channel und Device ID müssen passen."
-            ),
-            justify="left",
-            wraplength=940,
-        ).pack(anchor="w")
-
         progress_frame = ttk.LabelFrame(self, text="Übertragungsstatus", padding=14)
-        progress_frame.pack(fill="x", pady=(14, 0))
+        progress_frame.pack(fill="x", pady=(10, 0))
         self.progress = ttk.Progressbar(progress_frame, variable=self.progress_var, maximum=1)
         self.progress.pack(fill="x")
         ttk.Label(progress_frame, textvariable=self.progress_text_var).pack(anchor="w", pady=(6, 0))
@@ -132,6 +119,20 @@ class MidiTransferTab(ttk.Frame):
             foreground=GOLD,
             font=("Segoe UI Semibold", 10),
         ).pack(anchor="w", pady=(6, 0))
+
+        # Last on purpose: in a very small window only these hints may be clipped.
+        preparation = ttk.LabelFrame(self, text="D-50 vorbereiten", padding=14)
+        preparation.pack(fill="x", pady=(10, 0))
+        ttk.Label(
+            preparation,
+            text=(
+                "Senden: Bank sichern, Memory Protect ausschalten und den D-50 in DATA TRANSFER → B.Load bereitstellen.\n"
+                "Empfangen: zuerst hier den Empfang starten, dann am D-50 DATA TRANSFER → B.Dump auslösen.\n"
+                "Für den Handshake müssen MIDI IN und MIDI OUT verbunden sein; Basic Channel und Device ID müssen passen."
+            ),
+            justify="left",
+            wraplength=940,
+        ).pack(anchor="w")
 
         self._idle_widgets = (
             self.output_port_box,
