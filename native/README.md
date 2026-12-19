@@ -69,5 +69,5 @@ cmake --preset windows-msvc "-DD50_PYTHON_REFERENCE=$PWD/build/python-042"
 | [HARDWARE_TEST_PLAN.md](docs/HARDWARE_TEST_PLAN.md) | Abnahme am echten D-50 |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen und Entwurf der Versionshinweise |
 
-Für das Projekt ist noch keine Lizenz gewählt. Die Lizenzen der Bibliotheken stehen in
+Das Projekt steht unter der [MIT-Lizenz](../LICENSE). Die Lizenzen der Bibliotheken stehen in
 [THIRD-PARTY-NOTICES.txt](packaging/THIRD-PARTY-NOTICES.txt).
