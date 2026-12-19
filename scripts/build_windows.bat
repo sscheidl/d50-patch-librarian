@@ -9,5 +9,6 @@ copy /Y CHANGELOG.md dist\D50PatchLibrarian\CHANGELOG.md >nul || exit /b 1
 copy /Y HARDWARE_TEST.md dist\D50PatchLibrarian\HARDWARE_TEST.md >nul || exit /b 1
 copy /Y BANK_TRANSFER_TEST.md dist\D50PatchLibrarian\BANK_TRANSFER_TEST.md >nul || exit /b 1
 copy /Y LICENSE dist\D50PatchLibrarian\LICENSE >nul || exit /b 1
+python scripts\collect_licenses.py dist\D50PatchLibrarian || exit /b 1
 echo Phase-3-GUI-Build: dist\D50PatchLibrarian\D50PatchLibrarian.exe
 endlocal
