@@ -247,4 +247,4 @@ Protokollreferenz: [Roland D-05 Parameter Guide / D-50 MIDI Implementation](http
 
 ## Lizenz
 
-`TBD` – es wurde bewusst noch keine Lizenz ausgewählt.
+MIT, siehe [`LICENSE`](LICENSE).

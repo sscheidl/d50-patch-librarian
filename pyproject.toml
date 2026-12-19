@@ -8,7 +8,7 @@ version = "0.4.2"
 description = "Strict Roland D-50 SysEx codec and patch librarian foundation"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "TBD" }
+license = { text = "MIT" }
 authors = [{ name = "D-50 Patch Librarian contributors" }]
 dependencies = ["mido>=1.3.3", "python-rtmidi>=1.5.8"]
 

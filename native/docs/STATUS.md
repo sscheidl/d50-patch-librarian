@@ -84,7 +84,7 @@ ebenso eine verwandte Lücke beim Empfang, die bei der Korrektur auffiel. Das Er
 5. **WMS** wird gebaut, ist aber nicht im portablen Ordner, weil die Preview-Dateien nicht weitergegeben werden dürfen.
 6. Lässt sich ein WinMM-Port nicht schließen, bleibt er laut Engine bis zum Programmende belegt.
 7. Eine empfangene Bank liegt bis zur Übernahme oder zum Speichern nur im Arbeitsspeicher.
-8. Programm nicht signiert; Projektlizenz noch nicht gewählt.
+8. Programm nicht signiert.
 
 ## Fortsetzung
 
@@ -92,4 +92,4 @@ ebenso eine verwandte Lücke beim Empfang, die bei der Korrektur auffiel. Das Er
    `src/application/bank_release.cpp`, `src/storage/project_document.cpp`.
 2. Manuelle Prüfung nach `TEST_PLAN.md`.
 3. Hardwaretest nach `HARDWARE_TEST_PLAN.md`, Empfang zuerst, nur mit Freigabe des Owners.
-4. Danach entscheidet der Owner über Lizenz, Signatur und Veröffentlichung.
+4. Danach entscheidet der Owner über Signatur und Veröffentlichung.
