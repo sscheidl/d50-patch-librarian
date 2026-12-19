@@ -6,6 +6,7 @@ from collections.abc import Callable
 import tkinter as tk
 from tkinter import ttk
 
+from app.i18n import tr
 from domain.project import PatchSlot
 
 from .reverb_display import present_reverb_status
@@ -21,7 +22,7 @@ class PatchDetails(ttk.LabelFrame):
         on_save_single: Callable[[], None],
         on_preview: Callable[[], None],
     ) -> None:
-        super().__init__(master, text="Patchdetails", padding=10)
+        super().__init__(master, text=tr("Patchdetails"), padding=10)
         self.on_apply = on_apply
         self.current_index: int | None = None
         self._midi_busy = False
@@ -38,13 +39,13 @@ class PatchDetails(ttk.LabelFrame):
         }
         labels = (
             ("Slot", "slot"),
-            ("Patchname", "name"),
+            (tr("Patchname"), "name"),
             ("Upper Tone", "upper"),
             ("Lower Tone", "lower"),
             ("Reverb", "reverb"),
-            ("Reverbstatus", "status"),
-            ("Quelle", "source"),
-            ("Originalslot", "original"),
+            (tr("Reverbstatus"), "status"),
+            (tr("Quelle"), "source"),
+            (tr("Originalslot"), "original"),
             ("SHA256", "hash"),
         )
         for row, (caption, key) in enumerate(labels):
@@ -58,12 +59,12 @@ class PatchDetails(ttk.LabelFrame):
 
         separator_row = len(labels)
         ttk.Separator(self).grid(row=separator_row, column=0, columnspan=2, sticky="ew", pady=9)
-        ttk.Label(self, text="Kategorie:").grid(row=separator_row + 1, column=0, sticky="w")
+        ttk.Label(self, text=tr("Kategorie:")).grid(row=separator_row + 1, column=0, sticky="w")
         self.category_var = tk.StringVar()
         self.category_entry = ttk.Entry(self, textvariable=self.category_var)
         self.category_entry.grid(row=separator_row + 1, column=1, sticky="ew", padx=(8, 0))
 
-        ttk.Label(self, text="Bewertung:").grid(row=separator_row + 2, column=0, sticky="w", pady=5)
+        ttk.Label(self, text=tr("Bewertung:")).grid(row=separator_row + 2, column=0, sticky="w", pady=5)
         self.rating_var = tk.StringVar(value="1")
         self.rating_box = ttk.Combobox(
             self,
@@ -74,39 +75,39 @@ class PatchDetails(ttk.LabelFrame):
         )
         self.rating_box.grid(row=separator_row + 2, column=1, sticky="w", padx=(8, 0), pady=5)
 
-        ttk.Label(self, text="Notizen:").grid(row=separator_row + 3, column=0, columnspan=2, sticky="w")
+        ttk.Label(self, text=tr("Notizen:")).grid(row=separator_row + 3, column=0, columnspan=2, sticky="w")
         self.notes = tk.Text(self, height=5, width=30, wrap="word", font=("Segoe UI", 10))
         self.notes.grid(row=separator_row + 4, column=0, columnspan=2, sticky="nsew", pady=(3, 6))
 
-        self.apply_button = ttk.Button(self, text="Metadaten übernehmen", command=self._apply)
+        self.apply_button = ttk.Button(self, text=tr("Metadaten übernehmen"), command=self._apply)
         self.apply_button.grid(row=separator_row + 5, column=0, columnspan=2, sticky="ew")
         action_frame = ttk.Frame(self)
         action_frame.grid(row=separator_row + 6, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        self.rename_button = ttk.Button(action_frame, text="Umbenennen", command=on_rename)
+        self.rename_button = ttk.Button(action_frame, text=tr("Umbenennen"), command=on_rename)
         self.rename_button.pack(fill="x", pady=2)
-        self.save_button = ttk.Button(action_frame, text="Als SysEx speichern", command=on_save_single)
+        self.save_button = ttk.Button(action_frame, text=tr("Als SysEx speichern"), command=on_save_single)
         self.save_button.pack(fill="x", pady=2)
         self.preview_button = ttk.Button(
             action_frame,
-            text="Im D-50 vorhören (experimentell)",
+            text=tr("Im D-50 vorhören (experimentell)"),
             command=on_preview,
         )
         self.preview_button.pack(fill="x", pady=2)
 
         self.columnconfigure(1, weight=1)
         self.rowconfigure(separator_row + 4, weight=1)
-        self.set_empty("Kein Patch ausgewählt")
+        self.set_empty(tr("Kein Patch ausgewählt"))
 
     def _apply(self) -> None:
         if self.current_index is None:
             return
         self.on_apply(self.category_var.get(), int(self.rating_var.get()), self.notes.get("1.0", "end-1c"))
 
-    def set_empty(self, message: str = "Leerer Slot") -> None:
+    def set_empty(self, message: str | None = None) -> None:
         self.current_index = None
         for variable in self.variables.values():
             variable.set("—")
-        self.variables["name"].set(message)
+        self.variables["name"].set(message if message is not None else tr("Leerer Slot"))
         self.category_var.set("")
         self.rating_var.set("1")
         self.notes.configure(state="normal")
@@ -118,9 +119,9 @@ class PatchDetails(ttk.LabelFrame):
         row, column = divmod(index, 8)
         patch = slot.patch
         self.variables["slot"].set(f"{row + 1}-{column + 1} / I{row + 1}{column + 1}")
-        self.variables["name"].set(patch.name or "(ohne Namen)")
-        self.variables["upper"].set(patch.upper_tone_name or "(ohne Namen)")
-        self.variables["lower"].set(patch.lower_tone_name or "(ohne Namen)")
+        self.variables["name"].set(patch.name or tr("(ohne Namen)"))
+        self.variables["upper"].set(patch.upper_tone_name or tr("(ohne Namen)"))
+        self.variables["lower"].set(patch.lower_tone_name or tr("(ohne Namen)"))
         self.variables["reverb"].set(f"{patch.reverb_type:02d}")
         self.variables["status"].set(present_reverb_status(patch.reverb_status).label)
         self.variables["source"].set(patch.source_bank or "—")
@@ -132,6 +133,19 @@ class PatchDetails(ttk.LabelFrame):
         self.notes.delete("1.0", tk.END)
         self.notes.insert("1.0", slot.notes)
         self._set_edit_state(True)
+
+    def draft(self) -> tuple[str, str, str]:
+        """Return the metadata as typed, whether applied or not."""
+        return self.category_var.get(), self.rating_var.get(), self.notes.get("1.0", "end-1c")
+
+    def restore_draft(self, draft: tuple[str, str, str]) -> None:
+        if self.current_index is None:
+            return
+        category, rating, notes = draft
+        self.category_var.set(category)
+        self.rating_var.set(rating)
+        self.notes.delete("1.0", tk.END)
+        self.notes.insert("1.0", notes)
 
     def _set_edit_state(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"

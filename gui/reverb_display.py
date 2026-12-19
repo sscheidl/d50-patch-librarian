@@ -4,15 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.i18n import tr
 from domain.enums import ReverbStatus
 
-from .theme import (
-    REVERB_AVAILABLE,
-    REVERB_CONFLICT,
-    REVERB_FIXED,
-    REVERB_MISSING,
-    REVERB_RESOLVED,
-)
+from . import theme
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,34 +17,17 @@ class ReverbPresentation:
     background: str
 
 
+# German label, marker and the name of the colour in gui.theme.
 PRESENTATIONS = {
-    ReverbStatus.FIXED_1_16: ReverbPresentation(
-        "Fest im D-50 (Reverb 1–16)",
-        "",
-        REVERB_FIXED,
-    ),
-    ReverbStatus.SOURCE_AVAILABLE: ReverbPresentation(
-        "Bank-Reverb vorhanden (17–32)",
-        " ✓",
-        REVERB_AVAILABLE,
-    ),
-    ReverbStatus.SOURCE_MISSING: ReverbPresentation(
-        "Original-Reverb fehlt oder ist unbekannt",
-        " !",
-        REVERB_MISSING,
-    ),
-    ReverbStatus.RESOLVED: ReverbPresentation(
-        "Bank-Reverb zugeordnet",
-        " ✓",
-        REVERB_RESOLVED,
-    ),
-    ReverbStatus.CONFLICT: ReverbPresentation(
-        "Reverbkonflikt",
-        " !!",
-        REVERB_CONFLICT,
-    ),
+    ReverbStatus.FIXED_1_16: ("Fest im D-50 (Reverb 1–16)", "", "REVERB_FIXED"),
+    ReverbStatus.SOURCE_AVAILABLE: ("Bank-Reverb vorhanden (17–32)", " ✓", "REVERB_AVAILABLE"),
+    ReverbStatus.SOURCE_MISSING: ("Original-Reverb fehlt oder ist unbekannt", " !", "REVERB_MISSING"),
+    ReverbStatus.RESOLVED: ("Bank-Reverb zugeordnet", " ✓", "REVERB_RESOLVED"),
+    ReverbStatus.CONFLICT: ("Reverbkonflikt", " !!", "REVERB_CONFLICT"),
 }
 
 
 def present_reverb_status(status: ReverbStatus) -> ReverbPresentation:
-    return PRESENTATIONS[status]
+    """Look up colour and language at call time, since both can be switched."""
+    label, marker, color = PRESENTATIONS[status]
+    return ReverbPresentation(tr(label), marker, getattr(theme, color))

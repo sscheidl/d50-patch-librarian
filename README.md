@@ -32,6 +32,9 @@ Die Anwendung ist ein Librarian und Bankwerkzeug, **kein Soundparameter-Editor**
 - vollständige Banken mit 64 Patches und Reverbs 17–32 per bestätigtem Roland-Handshake senden
   und empfangen
 - verständliche Reverbfarben: fest, vorhanden, fehlend oder Konflikt
+- Mausrad oder Pfeiltasten über der Matrix wählen den vorherigen/nächsten Patch aus
+- Farbschema Dunkel/Hell und Sprache Deutsch/English im Menü `Ansicht`; gespeichert in
+  `%APPDATA%\D50PatchLibrarian\settings.json`
 
 Start:
 

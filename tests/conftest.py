@@ -5,6 +5,20 @@ import tkinter as tk
 
 import pytest
 
+from app import i18n
+from gui import theme
+
+
+@pytest.fixture(autouse=True)
+def default_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Keep tests away from the user's settings and reset language and colours."""
+    monkeypatch.setenv("D50_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    i18n.set_language("de")
+    theme.set_scheme("dark")
+    yield
+    i18n.set_language("de")
+    theme.set_scheme("dark")
+
 
 @pytest.fixture(scope="session")
 def fixture_dir() -> Path:

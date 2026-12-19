@@ -1,4 +1,7 @@
-"""Graphite and gold palette from the Kawai K5000 Library Editor."""
+"""Graphite and gold palette from the Kawai K5000 Library Editor, plus a light variant.
+
+Use the colours as ``theme.NAME``: ``set_scheme`` replaces them at run time.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ TEXT = "#eef1f5"
 MUTED = "#929aa7"
 DISABLED = "#78818f"
 GOLD = "#d7b36b"
+ACCENT_TEXT = "#d7b36b"
 GOLD_HOVER = "#e4c582"
 GOLD_PRESSED = "#c5a05a"
 INK = "#171717"
@@ -31,6 +35,49 @@ REVERB_AVAILABLE = "#1f2c23"
 REVERB_MISSING = "#30281e"
 REVERB_RESOLVED = "#1d2c2a"
 REVERB_CONFLICT = "#3a2228"
+
+DARK = {name: value for name, value in globals().items() if name.isupper()}
+LIGHT = {
+    "BACKGROUND": "#dfe2e7",
+    "PANEL": "#f3f4f6",
+    "SURFACE": "#e6e9ed",
+    "CARD": "#ffffff",
+    "FIELD": "#ffffff",
+    "BORDER": "#c3c8d0",
+    "CONTROL_BORDER": "#a3aab5",
+    "HOVER": "#e3e7ec",
+    "PRESSED": "#cdd3db",
+    "TEXT": "#1b1e24",
+    "MUTED": "#59616d",
+    "DISABLED": "#858d99",
+    "GOLD": "#c99a3c",
+    "ACCENT_TEXT": "#7a5510",
+    "GOLD_HOVER": "#d7ad57",
+    "GOLD_PRESSED": "#b5862b",
+    "INK": "#171717",
+    "SELECTION": "#f5dfae",
+    "BLUE": "#33597f",
+    "RED": "#b3261e",
+    "WARNING_SURFACE": "#f6e5cf",
+    "REVERB_FIXED": "#ffffff",
+    "REVERB_AVAILABLE": "#dcefe0",
+    "REVERB_MISSING": "#f3dfc6",
+    "REVERB_RESOLVED": "#d5ecea",
+    "REVERB_CONFLICT": "#f6d3d6",
+}
+SCHEMES = {"dark": DARK, "light": LIGHT}
+DEFAULT_SCHEME = "dark"
+_scheme = DEFAULT_SCHEME
+
+
+def scheme() -> str:
+    return _scheme
+
+
+def set_scheme(name: str) -> None:
+    global _scheme
+    _scheme = name if name in SCHEMES else DEFAULT_SCHEME
+    globals().update(SCHEMES[_scheme])
 
 
 def apply_theme(root: tk.Tk) -> ttk.Style:
@@ -86,7 +133,7 @@ def apply_theme(root: tk.Tk) -> ttk.Style:
     style.map(
         "TNotebook.Tab",
         background=[("selected", CARD), ("active", HOVER)],
-        foreground=[("disabled", DISABLED), ("selected", GOLD), ("!selected", TEXT)],
+        foreground=[("disabled", DISABLED), ("selected", ACCENT_TEXT), ("!selected", TEXT)],
         lightcolor=[("selected", GOLD)],
         padding=[("selected", (10, 4))],
         expand=[("selected", (0, 0, 0, 0))],
@@ -127,4 +174,9 @@ def apply_theme(root: tk.Tk) -> ttk.Style:
         )
     style.configure("TScrollbar", background=PRESSED, arrowcolor=TEXT)
     style.map("TScrollbar", background=[("pressed", DISABLED), ("active", HOVER)])
+    style.configure("Horizontal.TProgressbar", background=GOLD, troughcolor=FIELD)
+    # By default the wheel silently changes the drop-down under the pointer, which
+    # could switch the MIDI port or device ID right before a transfer.
+    for sequence in ("<MouseWheel>", "<Shift-MouseWheel>"):
+        root.unbind_class("TCombobox", sequence)
     return style

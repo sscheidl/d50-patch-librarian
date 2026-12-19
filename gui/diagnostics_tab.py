@@ -6,6 +6,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+from app.i18n import tr, translate_message
 from d50.bank_codec import parse_bank
 from d50.classifier import classify
 from d50.single_patch_codec import parse_single_patch
@@ -17,14 +18,14 @@ class DiagnosticsTab(ttk.Frame):
         super().__init__(master, padding=12)
         toolbar = ttk.Frame(self)
         toolbar.pack(fill="x")
-        ttk.Button(toolbar, text="SysEx-Datei prüfen…", command=self.choose_file).pack(side="left")
-        ttk.Button(toolbar, text="Log leeren", command=self.clear).pack(side="left", padx=6)
+        ttk.Button(toolbar, text=tr("SysEx-Datei prüfen…"), command=self.choose_file).pack(side="left")
+        ttk.Button(toolbar, text=tr("Log leeren"), command=self.clear).pack(side="left", padx=6)
         self.text = tk.Text(self, wrap="word", font=("Consolas", 10), state="disabled")
         scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=scrollbar.set)
         self.text.pack(side="left", fill="both", expand=True, pady=(10, 0))
         scrollbar.pack(side="right", fill="y", pady=(10, 0))
-        self.append("Diagnose bereit. Dateien werden ausschließlich gelesen.\n")
+        self.append(tr("Diagnose bereit. Dateien werden ausschließlich gelesen.\n"))
 
     def clear(self) -> None:
         self.text.configure(state="normal")
@@ -40,8 +41,8 @@ class DiagnosticsTab(ttk.Frame):
     def choose_file(self) -> None:
         path = filedialog.askopenfilename(
             parent=self,
-            title="SysEx-Datei prüfen",
-            filetypes=(("SysEx-Dateien", "*.syx"), ("Alle Dateien", "*.*")),
+            title=tr("SysEx-Datei prüfen"),
+            filetypes=((tr("SysEx-Dateien"), "*.syx"), (tr("Alle Dateien"), "*.*")),
         )
         if path:
             self.analyze(Path(path))
@@ -52,14 +53,14 @@ class DiagnosticsTab(ttk.Frame):
             result = classify(data)
             lines = [
                 "",
-                f"Datei: {path}",
-                f"Klassifikation: {result.dump_type.value}",
-                f"Dateigröße: {len(data)} Byte",
-                f"Nachrichten: {result.message_count}",
-                f"Adressierte Daten: {result.data_byte_count} Byte",
+                tr("Datei: {path}", path=path),
+                tr("Klassifikation: {value}", value=result.dump_type.value),
+                tr("Dateigröße: {count} Byte", count=len(data)),
+                tr("Nachrichten: {message_count}", message_count=result.message_count),
+                tr("Adressierte Daten: {data_byte_count} Byte", data_byte_count=result.data_byte_count),
                 f"Device ID: {result.device_id if result.device_id is not None else '—'}",
             ]
-            lines.extend(f"Fehler: {issue}" for issue in result.issues)
+            lines.extend(tr("Fehler: {issue}", issue=translate_message(issue)) for issue in result.issues)
             if result.dump_type == DumpType.D50_FULL_BANK:
                 bank = parse_bank(data, source_path=path)
                 lines.append(f"Bank: {bank.label}; 64 Patches; 16 Reverbs")
@@ -78,5 +79,5 @@ class DiagnosticsTab(ttk.Frame):
                 )
             self.append("\n".join(lines))
         except Exception as exc:
-            self.append(f"\nDatei: {path}\nDiagnosefehler: {exc}")
+            self.append(tr("\nDatei: {path}\nDiagnosefehler: {exc}", path=path, exc=translate_message(exc)))
 

@@ -12,7 +12,9 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from app.i18n import tr
+from app import i18n
+from app.i18n import tr, translate_message
+from app.settings import load_settings, save_settings
 from app.version import __version__
 from d50.bank_codec import parse_bank
 from d50.classifier import classify
@@ -46,11 +48,11 @@ from services.bank_file_service import (
 from services.project_service import load_project, save_project
 from services.patch_export_service import safe_filename_component
 
+from . import theme
 from .bank_editor_tab import BankEditorTab
 from .diagnostics_tab import DiagnosticsTab
 from .dialogs.rename_dialog import ask_patch_name
 from .midi_transfer_tab import MidiTransferTab
-from .theme import MUTED, apply_theme
 from .widgets.status_bar import StatusBar
 
 
@@ -60,7 +62,13 @@ _LOGGER = logging.getLogger(__name__)
 class MainWindow:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        settings = load_settings()
+        i18n.set_language(settings["language"])
+        theme.set_scheme(settings["color_scheme"])
+        self.language_var = tk.StringVar(root, i18n.language())
+        self.scheme_var = tk.StringVar(root, theme.scheme())
         self.editor = BankEditorService()
+        self.editor.replace_project(BankProject.empty(tr("Neue Bank")))
         self.selection: set[int] = {0}
         self.midi_operations = MidiOperationManager()
         self._midi_thread: threading.Thread | None = None
@@ -73,9 +81,10 @@ class MainWindow:
         self._build_menu()
         self._build_toolbar()
         self._build_content()
+        self.refresh_midi_ports(show_errors=False)
         self._bind_shortcuts()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
-        self.refresh("Neue leere Arbeitsbank")
+        self.refresh(tr("Neue leere Arbeitsbank"))
         self._fit_window()
         self._midi_poll_id = self.root.after(25, self._poll_midi_events)
 
@@ -86,12 +95,12 @@ class MainWindow:
     def _configure_root(self) -> None:
         self.root.title(f"{tr('app_title')} v{__version__}")
         self.root.option_add("*Font", "{Segoe UI} 11")
-        style = apply_theme(self.root)
+        style = theme.apply_theme(self.root)
         for button_style in ("Toolbar.TButton", "Primary.TButton"):
             style.configure(button_style, padding=(10, 6))
         style.configure("TNotebook.Tab", padding=(14, 7))
 
-    def _fit_window(self) -> None:
+    def _fit_window(self, *, resize: bool = True) -> None:
         """Size the window from its content; fonts need more pixels at higher display scaling."""
         self.root.update_idletasks()
         screen_width, screen_height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
@@ -107,70 +116,147 @@ class MainWindow:
         height = min(max(880, self.root.winfo_reqheight()), available_height)
         x = (screen_width - width) // 2
         y = max(0, (available_height - height) // 2)
-        self.root.geometry(f"{width}x{height}+{x}+{y}")
+        if resize:
+            self.root.geometry(f"{width}x{height}+{x}+{y}")
         self.root.minsize(min(1180, screen_width), min(max(720, needed_height), available_height))
 
     def _build_menu(self) -> None:
         menu = tk.Menu(self.root)
         file_menu = tk.Menu(menu, tearoff=False)
-        file_menu.add_command(label="Neue Bank", accelerator="Strg+N", command=self.new_project)
-        file_menu.add_command(label="D-50-Bank öffnen…", accelerator="Strg+O", command=self.open_bank)
-        file_menu.add_command(label="Projekt öffnen…", command=self.open_project)
+        file_menu.add_command(label=tr("Neue Bank"), accelerator=tr("Strg+N"), command=self.new_project)
+        file_menu.add_command(label=tr("D-50-Bank öffnen…"), accelerator=tr("Strg+O"), command=self.open_bank)
+        file_menu.add_command(label=tr("Projekt öffnen…"), command=self.open_project)
         file_menu.add_separator()
-        file_menu.add_command(label="Projekt speichern", accelerator="Strg+S", command=self.save_project)
-        file_menu.add_command(label="Projekt speichern unter…", command=self.save_project_as)
+        file_menu.add_command(label=tr("Projekt speichern"), accelerator=tr("Strg+S"), command=self.save_project)
+        file_menu.add_command(label=tr("Projekt speichern unter…"), command=self.save_project_as)
         file_menu.add_separator()
-        file_menu.add_command(label="Bank als SysEx exportieren…", command=self.export_bank)
-        file_menu.add_command(label="Ausgewählte Patches exportieren…", command=self.export_selected)
-        file_menu.add_command(label="Alle belegten Patches exportieren…", command=self.export_all)
+        file_menu.add_command(label=tr("Bank als SysEx exportieren…"), command=self.export_bank)
+        file_menu.add_command(label=tr("Ausgewählte Patches exportieren…"), command=self.export_selected)
+        file_menu.add_command(label=tr("Alle belegten Patches exportieren…"), command=self.export_all)
         file_menu.add_separator()
-        file_menu.add_command(label="Beenden", command=self.close)
-        menu.add_cascade(label="Datei", menu=file_menu)
+        file_menu.add_command(label=tr("Beenden"), command=self.close)
+        menu.add_cascade(label=tr("Datei"), menu=file_menu)
 
         edit_menu = tk.Menu(menu, tearoff=False)
-        edit_menu.add_command(label="Rückgängig", accelerator="Strg+Z", command=self.undo)
-        edit_menu.add_command(label="Wiederholen", accelerator="Strg+Y", command=self.redo)
+        edit_menu.add_command(label=tr("Rückgängig"), accelerator=tr("Strg+Z"), command=self.undo)
+        edit_menu.add_command(label=tr("Wiederholen"), accelerator=tr("Strg+Y"), command=self.redo)
         edit_menu.add_separator()
-        edit_menu.add_command(label="Kopieren", accelerator="Strg+C", command=self.copy)
-        edit_menu.add_command(label="Ausschneiden", accelerator="Strg+X", command=self.cut)
-        edit_menu.add_command(label="Einfügen", accelerator="Strg+V", command=self.paste)
+        edit_menu.add_command(label=tr("Kopieren"), accelerator=tr("Strg+C"), command=self.copy)
+        edit_menu.add_command(label=tr("Ausschneiden"), accelerator=tr("Strg+X"), command=self.cut)
+        edit_menu.add_command(label=tr("Einfügen"), accelerator=tr("Strg+V"), command=self.paste)
         edit_menu.add_separator()
-        edit_menu.add_command(label="Neuer Patch (INIT SAW)", command=self.initialize_selected)
-        edit_menu.add_command(label="Umbenennen", accelerator="F2", command=self.rename_selected)
-        edit_menu.add_command(label="Platz leeren (INIT SAW)", accelerator="Entf", command=self.clear_selected)
-        edit_menu.add_command(label="Löschen und nachrücken", command=self.delete_and_shift)
-        menu.add_cascade(label="Bearbeiten", menu=edit_menu)
+        edit_menu.add_command(label=tr("Neuer Patch (INIT SAW)"), command=self.initialize_selected)
+        edit_menu.add_command(label=tr("Umbenennen"), accelerator="F2", command=self.rename_selected)
+        edit_menu.add_command(label=tr("Platz leeren (INIT SAW)"), accelerator=tr("Entf"), command=self.clear_selected)
+        edit_menu.add_command(label=tr("Löschen und nachrücken"), command=self.delete_and_shift)
+        menu.add_cascade(label=tr("Bearbeiten"), menu=edit_menu)
 
         import_menu = tk.Menu(menu, tearoff=False)
-        import_menu.add_command(label="Einzelpatches…", command=self.import_singles)
-        import_menu.add_command(label="Patchordner…", command=self.import_folder)
-        import_menu.add_command(label="Patches aus vollständiger Bank…", command=self.import_from_bank)
-        import_menu.add_command(label="Reverbs 17–32 aus Bank…", command=self.take_reverbs_from_bank)
+        import_menu.add_command(label=tr("Einzelpatches…"), command=self.import_singles)
+        import_menu.add_command(label=tr("Patchordner…"), command=self.import_folder)
+        import_menu.add_command(label=tr("Patches aus vollständiger Bank…"), command=self.import_from_bank)
+        import_menu.add_command(label=tr("Reverbs 17–32 aus Bank…"), command=self.take_reverbs_from_bank)
         menu.add_cascade(label="Import", menu=import_menu)
 
         sort_menu = tk.Menu(menu, tearoff=False)
         sort_menu.add_command(label="Name A–Z", command=lambda: self.sort_slots("name"))
         sort_menu.add_command(label="Name Z–A", command=lambda: self.sort_slots("name", reverse=True))
-        sort_menu.add_command(label="Kategorie", command=lambda: self.sort_slots("category"))
+        sort_menu.add_command(label=tr("Kategorie"), command=lambda: self.sort_slots("category"))
         sort_menu.add_command(label="Reverb Type", command=lambda: self.sort_slots("reverb"))
-        sort_menu.add_command(label="Originalreihenfolge", command=lambda: self.sort_slots("original"))
-        menu.add_cascade(label="Sortieren", menu=sort_menu)
+        sort_menu.add_command(label=tr("Originalreihenfolge"), command=lambda: self.sort_slots("original"))
+        menu.add_cascade(label=tr("Sortieren"), menu=sort_menu)
+
+        view_menu = tk.Menu(menu, tearoff=False)
+        # Tk draws the radio mark in selectColor, which defaults to black.
+        for value, label in (("dark", tr("Farbschema: Dunkel")), ("light", tr("Farbschema: Hell"))):
+            view_menu.add_radiobutton(
+                label=label,
+                value=value,
+                variable=self.scheme_var,
+                selectcolor=theme.ACCENT_TEXT,
+                command=self._apply_view_settings,
+            )
+        view_menu.add_separator()
+        for value, label in i18n.LANGUAGES.items():
+            view_menu.add_radiobutton(
+                label=label,
+                value=value,
+                variable=self.language_var,
+                selectcolor=theme.ACCENT_TEXT,
+                command=self._apply_view_settings,
+            )
+        menu.add_cascade(label=tr("Ansicht"), menu=view_menu)
 
         help_menu = tk.Menu(menu, tearoff=False)
-        help_menu.add_command(label="Über D-50 Patch Librarian", command=self.show_about)
-        menu.add_cascade(label="Hilfe", menu=help_menu)
+        help_menu.add_command(label=tr("Über D-50 Patch Librarian"), command=self.show_about)
+        menu.add_cascade(label=tr("Hilfe"), menu=help_menu)
         self.root.configure(menu=menu)
+
+    def _apply_view_settings(self) -> None:
+        language, scheme = self.language_var.get(), self.scheme_var.get()
+        if (language, scheme) == (i18n.language(), theme.scheme()):
+            return
+        if self.midi_operations.is_busy:
+            self.language_var.set(i18n.language())
+            self.scheme_var.set(theme.scheme())
+            self._reject_busy_midi_operation()
+            return
+        language_changed = language != i18n.language()
+        i18n.set_language(language)
+        theme.set_scheme(scheme)
+        message = tr("Ansicht geändert")
+        try:
+            save_settings({"language": language, "color_scheme": scheme})
+        except OSError as exc:
+            message = tr("Einstellung konnte nicht gespeichert werden: {exc}", exc=exc)
+        # The calling menu is rebuilt too, so let its command return first.
+        self.root.after_idle(lambda: self._rebuild_view(message, keep_midi_status=not language_changed))
+
+    def _rebuild_view(self, message: str, *, keep_midi_status: bool) -> None:
+        """Build all widgets again; project, selection, inputs and log are kept."""
+        draft = self.bank_tab.details.draft()
+        log = self.diagnostics_tab.text.get("1.0", "end-1c")
+        tab = self.notebook.index("current")
+        midi = self.midi_tab
+        outputs, inputs = midi.output_port_box.cget("values"), midi.input_port_box.cget("values")
+        chosen = [
+            (name, getattr(midi, name).get())
+            for name in ("output_port_var", "input_port_var", "device_id_var", "preview_delay_var")
+        ]
+        if keep_midi_status:
+            chosen += [(name, getattr(midi, name).get()) for name in ("status_var", "progress_text_var")]
+        geometry = self.root.geometry()
+        previous = self.root.winfo_children()
+        self._configure_root()
+        # Replace the menu before destroying it: a window without one changes its height.
+        self._build_menu()
+        for child in previous:
+            child.destroy()
+        self._build_toolbar()
+        self._build_content()
+        self.midi_tab.set_ports(tuple(outputs), tuple(inputs))
+        for name, value in chosen:
+            getattr(self.midi_tab, name).set(value)
+        self.diagnostics_tab.clear()
+        self.diagnostics_tab.append(log)
+        self.bank_tab.matrix.set_selection(self.selection, notify=False)
+        self.refresh(message)
+        self.bank_tab.details.restore_draft(draft)
+        self.notebook.select(tab)
+        self._fit_window(resize=False)
+        if self.root.state() == "normal":
+            self.root.geometry(geometry)
 
     def _build_toolbar(self) -> None:
         toolbar = ttk.Frame(self.root, padding=(8, 6))
         toolbar.pack(fill="x")
         actions = (
-            ("Neue Bank", self.new_project),
-            ("Bank öffnen", self.open_bank),
-            ("Projekt öffnen", self.open_project),
-            ("Projekt speichern", self.save_project),
-            ("Bank exportieren", self.export_bank),
-            ("Patches exportieren", self.export_selected),
+            (tr("Neue Bank"), self.new_project),
+            (tr("Bank öffnen"), self.open_bank),
+            (tr("Projekt öffnen"), self.open_project),
+            (tr("Projekt speichern"), self.save_project),
+            (tr("Bank exportieren"), self.export_bank),
+            (tr("Patches exportieren"), self.export_selected),
             ("INIT SAW", self.initialize_selected),
         )
         for label, command in actions:
@@ -181,7 +267,7 @@ class MainWindow:
         self.undo_button.pack(side="left", padx=2)
         self.redo_button = ttk.Button(toolbar, text="Redo", command=self.redo, style="Toolbar.TButton")
         self.redo_button.pack(side="left", padx=2)
-        ttk.Label(toolbar, text="MIDI: Temporary Buffer", foreground=MUTED).pack(side="right", padx=8)
+        ttk.Label(toolbar, text="MIDI: Temporary Buffer", foreground=theme.MUTED).pack(side="right", padx=8)
 
     def _build_content(self) -> None:
         # Packed before the notebook: pack clips the widget that comes last.
@@ -217,18 +303,22 @@ class MainWindow:
         self.notebook.add(self.bank_tab, text=tr("tab_bank"))
         self.notebook.add(self.midi_tab, text=tr("tab_midi"))
         self.notebook.add(self.diagnostics_tab, text=tr("tab_diagnostics"))
-        self.refresh_midi_ports(show_errors=False)
 
     def _bind_shortcuts(self) -> None:
-        self.root.bind("<Control-n>", lambda _event: self.new_project())
-        self.root.bind("<Control-o>", lambda _event: self.open_bank())
-        self.root.bind("<Control-s>", lambda _event: self.save_project())
-        self.root.bind("<Control-z>", lambda event: self._shortcut(event, self.undo))
-        self.root.bind("<Control-y>", lambda event: self._shortcut(event, self.redo))
-        self.root.bind("<Control-c>", lambda event: self._shortcut(event, self.copy))
-        self.root.bind("<Control-x>", lambda event: self._shortcut(event, self.cut))
-        self.root.bind("<Control-v>", lambda event: self._shortcut(event, self.paste))
-        self.root.bind("<Control-a>", lambda event: self._shortcut(event, self.select_all))
+        for key, command in (
+            ("n", lambda _event: self.new_project()),
+            ("o", lambda _event: self.open_bank()),
+            ("s", lambda _event: self.save_project()),
+            ("z", lambda event: self._shortcut(event, self.undo)),
+            ("y", lambda event: self._shortcut(event, self.redo)),
+            ("c", lambda event: self._shortcut(event, self.copy)),
+            ("x", lambda event: self._shortcut(event, self.cut)),
+            ("v", lambda event: self._shortcut(event, self.paste)),
+            ("a", lambda event: self._shortcut(event, self.select_all)),
+        ):
+            self.root.bind(f"<Control-{key}>", command)
+            # Tk reports the capital letter while Caps Lock is on.
+            self.root.bind(f"<Control-{key.upper()}>", command)
         self.root.bind("<F2>", lambda event: self._shortcut(event, self.rename_selected))
         self.root.bind("<Delete>", lambda event: self._shortcut(event, self.clear_selected))
         self.root.bind("<Alt-Up>", lambda event: self._shortcut(event, lambda: self.move_selected(-8)))
@@ -243,7 +333,7 @@ class MainWindow:
         command()
         return "break"
 
-    def refresh(self, message: str = "Bereit") -> None:
+    def refresh(self, message: str | None = None) -> None:
         self.bank_tab.matrix.refresh(self.project)
         self.bank_tab.refresh_summary(self.project)
         self._refresh_details()
@@ -259,22 +349,29 @@ class MainWindow:
         )
         reverb_parts: list[str] = []
         if self.project.reverb_conflict_count:
-            reverb_parts.append(f"{self.project.reverb_conflict_count} Reverbkonflikt(e)")
+            reverb_parts.append(tr(
+                "{reverb_conflict_count} Reverbkonflikt(e)",
+                reverb_conflict_count=self.project.reverb_conflict_count,
+            ))
         if self.project.reverb_missing_count:
-            reverb_parts.append(f"{self.project.reverb_missing_count} Quelle(n) unbekannt")
+            reverb_parts.append(tr(
+                "{reverb_missing_count} Quelle(n) unbekannt",
+                reverb_missing_count=self.project.reverb_missing_count,
+            ))
         if not reverb_parts:
-            reverb_parts.append("Reverbs vollständig" if self.project.has_complete_reverbs else "Reverbs fehlen")
+            reverb_parts.append(tr("Reverbs vollständig") if self.project.has_complete_reverbs else tr("Reverbs fehlen"))
         reverb = " · ".join(reverb_parts)
+        message = message if message is not None else tr("Bereit")
         self.status.set(message, f"{self.project.occupied_count}/64 Patches · {reverb}")
 
     def _refresh_details(self) -> None:
         if len(self.selection) != 1:
-            self.bank_tab.details.set_empty(f"{len(self.selection)} Slots ausgewählt")
+            self.bank_tab.details.set_empty(tr("{count} Slots ausgewählt", count=len(self.selection)))
             return
         index = next(iter(self.selection))
         slot = self.project.slots[index]
         if slot is None:
-            self.bank_tab.details.set_empty("Leerer Slot")
+            self.bank_tab.details.set_empty(tr("Leerer Slot"))
         else:
             self.bank_tab.details.show_patch(index, slot)
 
@@ -283,14 +380,14 @@ class MainWindow:
         self.bank_tab.matrix.selected = set(indices)
         self.bank_tab.matrix.refresh(self.project)
         self._refresh_details()
-        self.status.set(f"{len(indices)} Slot(s) ausgewählt")
+        self.status.set(tr("{count} Slot(s) ausgewählt", count=len(indices)))
 
     def _ask_save_if_dirty(self) -> bool:
         if not self.editor.dirty:
             return True
         answer = messagebox.askyesnocancel(
-            "Ungespeicherte Änderungen",
-            "Das aktuelle Projekt enthält ungespeicherte Änderungen. Jetzt speichern?",
+            tr("Ungespeicherte Änderungen"),
+            tr("Das aktuelle Projekt enthält ungespeicherte Änderungen. Jetzt speichern?"),
             parent=self.root,
         )
         if answer is None:
@@ -302,13 +399,13 @@ class MainWindow:
     def new_project(self) -> bool:
         if not self._ask_save_if_dirty():
             return False
-        name = simpledialog.askstring("Neue Bank", "Bank-/Projektname:", initialvalue="Neue Bank", parent=self.root)
+        name = simpledialog.askstring(tr("Neue Bank"), tr("Bank-/Projektname:"), initialvalue=tr("Neue Bank"), parent=self.root)
         if name is None:
             return False
-        self.editor.replace_project(BankProject.empty(name.strip() or "Neue Bank"))
+        self.editor.replace_project(BankProject.empty(name.strip() or tr("Neue Bank")))
         self.selection = {0}
         self.bank_tab.matrix.set_selection(self.selection, notify=False)
-        self.refresh("Neue leere Arbeitsbank erstellt")
+        self.refresh(tr("Neue leere Arbeitsbank erstellt"))
         return True
 
     def load_path(self, path: str | Path) -> bool:
@@ -317,14 +414,14 @@ class MainWindow:
         try:
             if source.suffix.casefold() == ".d50proj":
                 self.editor.replace_project(load_project(source))
-                message = f"Projekt geladen: {source.name}"
+                message = tr("Projekt geladen: {name}", name=source.name)
             else:
                 data = source.read_bytes()
                 result = classify(data)
                 if result.dump_type == DumpType.D50_FULL_BANK:
                     bank = parse_bank(data, source_path=source)
                     self.editor.replace_project(BankProject.from_bank(bank, source_path=source))
-                    message = f"Bank geladen: {source.name}"
+                    message = tr("Bank geladen: {name}", name=source.name)
                 elif result.dump_type in {
                     DumpType.D50_SINGLE_PATCH_TEMP,
                     DumpType.D50_SINGLE_PATCH_MEMORY,
@@ -333,17 +430,20 @@ class MainWindow:
                     project = BankProject.empty(source.stem)
                     project.insert_patches([patch], start_index=0)
                     self.editor.replace_project(project)
-                    message = f"Einzelpatch geladen: {patch.name}"
+                    message = tr("Einzelpatch geladen: {name}", name=patch.name)
                 else:
                     detail = result.issues[0] if result.issues else result.dump_type.value
-                    raise ValueError(f"Nicht unterstützte oder beschädigte Datei: {detail}")
+                    raise ValueError(tr(
+                        "Nicht unterstützte oder beschädigte Datei: {detail}",
+                        detail=translate_message(detail),
+                    ))
             self.selection = {0}
             self.bank_tab.matrix.set_selection(self.selection, notify=False)
             self.refresh(message)
-            self.diagnostics_tab.append(f"Datei erfolgreich geladen: {source}")
+            self.diagnostics_tab.append(tr("Datei erfolgreich geladen: {source}", source=source))
             return True
         except Exception as exc:
-            self._show_error("Datei konnte nicht geöffnet werden", exc, source)
+            self._show_error(tr("Datei konnte nicht geöffnet werden"), exc, source)
             return False
 
     def open_bank(self) -> bool:
@@ -351,8 +451,8 @@ class MainWindow:
             return False
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="Vollständige D-50-Bank öffnen",
-            filetypes=(("D-50 SysEx", "*.syx"), ("Alle Dateien", "*.*")),
+            title=tr("Vollständige D-50-Bank öffnen"),
+            filetypes=(("D-50 SysEx", "*.syx"), (tr("Alle Dateien"), "*.*")),
         )
         if not path:
             return False
@@ -363,8 +463,8 @@ class MainWindow:
             return False
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="D-50-Projekt öffnen",
-            filetypes=(("D-50-Projekt", "*.d50proj"), ("Alle Dateien", "*.*")),
+            title=tr("D-50-Projekt öffnen"),
+            filetypes=((tr("D-50-Projekt"), "*.d50proj"), (tr("Alle Dateien"), "*.*")),
         )
         if not path:
             return False
@@ -372,10 +472,10 @@ class MainWindow:
             self.editor.replace_project(load_project(path))
             self.selection = {0}
             self.bank_tab.matrix.set_selection(self.selection, notify=False)
-            self.refresh(f"Projekt geladen: {Path(path).name}")
+            self.refresh(tr("Projekt geladen: {name}", name=Path(path).name))
             return True
         except Exception as exc:
-            self._show_error("Projekt konnte nicht geöffnet werden", exc, path)
+            self._show_error(tr("Projekt konnte nicht geöffnet werden"), exc, path)
             return False
 
     def save_project(self) -> bool:
@@ -384,47 +484,47 @@ class MainWindow:
         try:
             target = save_project(self.project, self.project.project_path, overwrite=True)
             self.editor.mark_saved()
-            self.refresh(f"Projekt gespeichert: {target.name}")
+            self.refresh(tr("Projekt gespeichert: {name}", name=target.name))
             return True
         except Exception as exc:
-            self._show_error("Projekt konnte nicht gespeichert werden", exc, self.project.project_path)
+            self._show_error(tr("Projekt konnte nicht gespeichert werden"), exc, self.project.project_path)
             return False
 
     def save_project_as(self) -> bool:
         path = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Projekt speichern unter",
+            title=tr("Projekt speichern unter"),
             defaultextension=".d50proj",
             initialfile=f"{safe_filename_component(self.project.label, fallback='D50_Projekt')}.d50proj",
-            filetypes=(("D-50-Projekt", "*.d50proj"),),
+            filetypes=((tr("D-50-Projekt"), "*.d50proj"),),
         )
         if not path:
             return False
         try:
             target = save_project(self.project, path, overwrite=True)
             self.editor.mark_saved()
-            self.refresh(f"Projekt gespeichert: {target.name}")
+            self.refresh(tr("Projekt gespeichert: {name}", name=target.name))
             return True
         except Exception as exc:
-            self._show_error("Projekt konnte nicht gespeichert werden", exc, path)
+            self._show_error(tr("Projekt konnte nicht gespeichert werden"), exc, path)
             return False
 
     def import_singles(self) -> None:
         paths = filedialog.askopenfilenames(
             parent=self.root,
-            title="D-50-Einzelpatches importieren",
-            filetypes=(("D-50 SysEx", "*.syx"), ("Alle Dateien", "*.*")),
+            title=tr("D-50-Einzelpatches importieren"),
+            filetypes=(("D-50 SysEx", "*.syx"), (tr("Alle Dateien"), "*.*")),
         )
         if paths:
             self._import_patch_paths([Path(path) for path in paths])
 
     def import_folder(self) -> None:
-        directory = filedialog.askdirectory(parent=self.root, title="Ordner mit Einzelpatches auswählen")
+        directory = filedialog.askdirectory(parent=self.root, title=tr("Ordner mit Einzelpatches auswählen"))
         if not directory:
             return
         paths = sorted(Path(directory).glob("*.syx"), key=lambda path: path.name.casefold())
         if not paths:
-            messagebox.showinfo("Keine Dateien", "Im gewählten Ordner wurden keine .syx-Dateien gefunden.", parent=self.root)
+            messagebox.showinfo(tr("Keine Dateien"), tr("Im gewählten Ordner wurden keine .syx-Dateien gefunden."), parent=self.root)
             return
         self._import_patch_paths(paths)
 
@@ -435,15 +535,15 @@ class MainWindow:
             try:
                 patches.append(load_single_patch_file(path))
             except Exception as exc:
-                errors.append(f"{path.name}: {exc}")
+                errors.append(f"{path.name}: {translate_message(exc)}")
         if patches:
             try:
                 if len(patches) == 1 and len(self.selection) == 1:
                     target = next(iter(self.selection))
                     if self.project.slots[target] is not None:
                         answer = messagebox.askyesnocancel(
-                            "Slot belegt",
-                            "Der ausgewählte Slot ist belegt.\n\nJa = ersetzen\nNein = nächsten freien Slot verwenden",
+                            tr("Slot belegt"),
+                            tr("Der ausgewählte Slot ist belegt.\n\nJa = ersetzen\nNein = nächsten freien Slot verwenden"),
                             parent=self.root,
                         )
                         if answer is None:
@@ -461,22 +561,22 @@ class MainWindow:
                     written = self.editor.import_patches(patches, start_index=start)
                 self.selection = set(written)
                 self.bank_tab.matrix.set_selection(self.selection, notify=False)
-                self.refresh(f"{len(written)} Patch(es) importiert")
+                self.refresh(tr("{count} Patch(es) importiert", count=len(written)))
             except Exception as exc:
-                errors.append(str(exc))
+                errors.append(translate_message(exc))
         if errors:
             messagebox.showwarning(
-                "Import mit Hinweisen",
-                "Folgende Dateien/Aktionen wurden abgelehnt:\n\n" + "\n".join(errors[:12]),
+                tr("Import mit Hinweisen"),
+                tr("Folgende Dateien/Aktionen wurden abgelehnt:\n\n") + "\n".join(errors[:12]),
                 parent=self.root,
             )
-            self.diagnostics_tab.append("Importfehler:\n" + "\n".join(errors))
+            self.diagnostics_tab.append(tr("Importfehler:\n") + "\n".join(errors))
 
     def import_from_bank(self) -> None:
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="Quellbank auswählen",
-            filetypes=(("D-50 SysEx", "*.syx"), ("Alle Dateien", "*.*")),
+            title=tr("Quellbank auswählen"),
+            filetypes=(("D-50 SysEx", "*.syx"), (tr("Alle Dateien"), "*.*")),
         )
         if not path:
             return
@@ -484,19 +584,23 @@ class MainWindow:
             bank = load_bank_file(path)
             free = self.project.empty_count
             if free == 0:
-                raise ValueError("Die Arbeitsbank besitzt keine freien Slots")
+                raise ValueError(tr("Die Arbeitsbank besitzt keine freien Slots"))
             count = min(free, 64)
             if not messagebox.askyesno(
-                "Patches aus Bank importieren",
-                f"Die ersten {count} Patches aus '{bank.label}' in freie Slots importieren?",
+                tr("Patches aus Bank importieren"),
+                tr(
+                    "Die ersten {count} Patches aus '{label}' in freie Slots importieren?",
+                    count=count,
+                    label=bank.label,
+                ),
                 parent=self.root,
             ):
                 return
             take_reverbs = False
             if not self.project.has_complete_reverbs:
                 take_reverbs = messagebox.askyesno(
-                    "Reverb-Basis übernehmen",
-                    "Die Arbeitsbank besitzt keine vollständige Reverb-Basis. Reverbs 17–32 aus der Quellbank übernehmen?",
+                    tr("Reverb-Basis übernehmen"),
+                    tr("Die Arbeitsbank besitzt keine vollständige Reverb-Basis. Reverbs 17–32 aus der Quellbank übernehmen?"),
                     parent=self.root,
                 )
             written = self.editor.import_bank_content(
@@ -506,30 +610,30 @@ class MainWindow:
             )
             self.selection = set(written)
             self.bank_tab.matrix.set_selection(self.selection, notify=False)
-            self.refresh(f"{len(written)} Patches aus {bank.label} importiert")
+            self.refresh(tr("{count} Patches aus {label} importiert", count=len(written), label=bank.label))
         except Exception as exc:
-            self._show_error("Bankpatches konnten nicht importiert werden", exc, path)
+            self._show_error(tr("Bankpatches konnten nicht importiert werden"), exc, path)
 
     def take_reverbs_from_bank(self) -> None:
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="Bank mit Reverb-Basis auswählen",
-            filetypes=(("D-50 SysEx", "*.syx"), ("Alle Dateien", "*.*")),
+            title=tr("Bank mit Reverb-Basis auswählen"),
+            filetypes=(("D-50 SysEx", "*.syx"), (tr("Alle Dateien"), "*.*")),
         )
         if not path:
             return
         try:
             bank = load_bank_file(path)
             if self.project.has_complete_reverbs and not messagebox.askyesno(
-                "Reverb-Basis ersetzen",
-                "Die vorhandenen Reverbs 17–32 durch die gewählte Bank ersetzen?",
+                tr("Reverb-Basis ersetzen"),
+                tr("Die vorhandenen Reverbs 17–32 durch die gewählte Bank ersetzen?"),
                 parent=self.root,
             ):
                 return
             self.editor.set_reverbs(bank.reverbs)
-            self.refresh(f"Reverbs 17–32 aus {bank.label} übernommen")
+            self.refresh(tr("Reverbs 17–32 aus {label} übernommen", label=bank.label))
         except Exception as exc:
-            self._show_error("Reverb-Basis konnte nicht übernommen werden", exc, path)
+            self._show_error(tr("Reverb-Basis konnte nicht übernommen werden"), exc, path)
 
     def export_bank(self) -> None:
         filled_count = self.project.empty_count
@@ -540,22 +644,28 @@ class MainWindow:
         )
         if not self.project.has_complete_reverbs:
             messagebox.showerror(
-                "Bankexport blockiert",
-                "Reverb-Basis 17–32 fehlt. Verwende zuerst 'Import → Reverbs 17–32 aus Bank'.",
+                tr("Bankexport blockiert"),
+                tr("Reverb-Basis 17–32 fehlt. Verwende zuerst 'Import → Reverbs 17–32 aus Bank'."),
                 parent=self.root,
             )
             return
         if (self.project.reverb_conflict_count or self.project.reverb_missing_count) and not messagebox.askyesno(
-            "Ungeklärte Reverbabhängigkeiten",
-            f"{self.project.reverb_conflict_count} Patch(es) besitzen einen Reverbkonflikt.\n"
-            f"{self.project.reverb_missing_count} Patch(es) besitzen keine bekannte Original-Reverbquelle.\n\n"
-            "Die Bank ist technisch vollständig, kann bei diesen Patches aber anders klingen. Trotzdem exportieren?",
+            tr("Ungeklärte Reverbabhängigkeiten"),
+            tr(
+                "{reverb_conflict_count} Patch(es) besitzen einen Reverbkonflikt.\n"
+                "{reverb_missing_count} Patch(es) besitzen keine bekannte Original-Reverbquelle.\n"
+                "\n"
+                "Die Bank ist technisch vollständig, kann bei diesen Patches aber anders "
+                "klingen. Trotzdem exportieren?",
+                reverb_conflict_count=self.project.reverb_conflict_count,
+                reverb_missing_count=self.project.reverb_missing_count,
+            ),
             parent=self.root,
         ):
             return
         path = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Vollständige D-50-Bank exportieren",
+            title=tr("Vollständige D-50-Bank exportieren"),
             defaultextension=".syx",
             initialfile=f"{safe_filename_component(self.project.label, fallback='D50_Bank')}.syx",
             filetypes=(("D-50 SysEx", "*.syx"),),
@@ -564,19 +674,26 @@ class MainWindow:
             return
         try:
             target = save_project_bank_file(self.project, path, fill_patch=fill_patch, overwrite=True)
-            fill_note = f"\n{filled_count} freie Slots wurden als INIT SAW exportiert." if filled_count else ""
+            fill_note = tr(
+                "\n{filled_count} freie Slots wurden als INIT SAW exportiert.",
+                filled_count=filled_count,
+            ) if filled_count else ""
             self.refresh(
-                f"Bank exportiert: {target.name}"
+                tr("Bank exportiert: {name}", name=target.name)
                 + (f" · {filled_count}× INIT SAW" if filled_count else "")
             )
             messagebox.showinfo(
-                "Bank exportiert",
-                f"Vollständige D-50-Bank gespeichert:\n{target}\n\n"
-                f"64 Patches + Reverbs 17–32{fill_note}",
+                tr("Bank exportiert"),
+                tr(
+                    "Vollständige D-50-Bank gespeichert:\n{target}\n\n"
+                    "64 Patches + Reverbs 17–32{fill_note}",
+                    target=target,
+                    fill_note=fill_note,
+                ),
                 parent=self.root,
             )
         except Exception as exc:
-            self._show_error("Bank konnte nicht exportiert werden", exc, path)
+            self._show_error(tr("Bank konnte nicht exportiert werden"), exc, path)
 
     def export_selected(self) -> None:
         indices = [index for index in sorted(self.selection) if self.project.slots[index] is not None]
@@ -587,17 +704,17 @@ class MainWindow:
 
     def _export_patch_indices(self, indices: list[int]) -> None:
         if not indices:
-            messagebox.showinfo("Keine Patches", "Es sind keine belegten Slots ausgewählt.", parent=self.root)
+            messagebox.showinfo(tr("Keine Patches"), tr("Es sind keine belegten Slots ausgewählt."), parent=self.root)
             return
-        directory = filedialog.askdirectory(parent=self.root, title="Zielordner auswählen")
+        directory = filedialog.askdirectory(parent=self.root, title=tr("Zielordner auswählen"))
         if not directory:
             return
         bank_directory = Path(directory) / safe_filename_component(self.project.label, fallback="D50_Bank")
         overwrite = False
         if bank_directory.exists() and any(bank_directory.glob("*.syx")):
             overwrite = messagebox.askyesno(
-                "Vorhandene Dateien",
-                "Im Zielordner befinden sich bereits SysEx-Dateien. Gleichnamige Dateien ersetzen?",
+                tr("Vorhandene Dateien"),
+                tr("Im Zielordner befinden sich bereits SysEx-Dateien. Gleichnamige Dateien ersetzen?"),
                 parent=self.root,
             )
             if not overwrite:
@@ -609,14 +726,18 @@ class MainWindow:
                 directory,
                 overwrite=overwrite,
             )
-            self.refresh(f"{len(written)} Einzelpatches exportiert")
+            self.refresh(tr("{count} Einzelpatches exportiert", count=len(written)))
             messagebox.showinfo(
-                "Export abgeschlossen",
-                f"{len(written)} Einzelpatches gespeichert nach:\n{written[0].parent}",
+                tr("Export abgeschlossen"),
+                tr(
+                    "{count} Einzelpatches gespeichert nach:\n{written}",
+                    count=len(written),
+                    written=written[0].parent,
+                ),
                 parent=self.root,
             )
         except Exception as exc:
-            self._show_error("Patches konnten nicht exportiert werden", exc, directory)
+            self._show_error(tr("Patches konnten nicht exportiert werden"), exc, directory)
 
     def save_selected_single(self) -> None:
         index = self._single_occupied_index()
@@ -626,7 +747,7 @@ class MainWindow:
         row, column = divmod(index, 8)
         path = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Patch als Einzel-SysEx speichern",
+            title=tr("Patch als Einzel-SysEx speichern"),
             defaultextension=".syx",
             initialfile=(
                 f"{row + 1:02d}-{column + 1}_"
@@ -638,9 +759,9 @@ class MainWindow:
             return
         try:
             save_single_patch_file(patch, path, device_id=self.project.device_id, overwrite=True)
-            self.refresh(f"Einzelpatch gespeichert: {Path(path).name}")
+            self.refresh(tr("Einzelpatch gespeichert: {name}", name=Path(path).name))
         except Exception as exc:
-            self._show_error("Einzelpatch konnte nicht gespeichert werden", exc, path)
+            self._show_error(tr("Einzelpatch konnte nicht gespeichert werden"), exc, path)
 
     def rename_selected(self) -> None:
         index = self._single_occupied_index()
@@ -652,9 +773,9 @@ class MainWindow:
             return
         try:
             self.editor.rename(index, new_name)
-            self.refresh(f"Patch {index // 8 + 1}-{index % 8 + 1} umbenannt")
+            self.refresh(tr("Patch {row}-{column} umbenannt", row=index // 8 + 1, column=index % 8 + 1))
         except Exception as exc:
-            self._show_error("Patch konnte nicht umbenannt werden", exc)
+            self._show_error(tr("Patch konnte nicht umbenannt werden"), exc)
 
     def apply_metadata(self, category: str, rating: int, notes: str) -> None:
         index = self._single_occupied_index(show_error=False)
@@ -662,38 +783,41 @@ class MainWindow:
             return
         try:
             self.editor.update_metadata(index, category=category, rating=rating, notes=notes)
-            self.refresh("Patchmetadaten übernommen")
+            self.refresh(tr("Patchmetadaten übernommen"))
         except Exception as exc:
-            self._show_error("Metadaten konnten nicht gespeichert werden", exc)
+            self._show_error(tr("Metadaten konnten nicht gespeichert werden"), exc)
 
     def copy(self) -> None:
         count = self.editor.copy(self.selection)
-        self.status.set(f"{count} Patch(es) kopiert")
+        self.status.set(tr("{count} Patch(es) kopiert", count=count))
 
     def cut(self) -> None:
         count = self.editor.cut(self.selection)
         if count:
-            self.refresh(f"{count} Patch(es) ausgeschnitten")
+            self.refresh(tr("{count} Patch(es) ausgeschnitten", count=count))
 
     def paste(self) -> None:
         try:
             written = self.editor.paste(min(self.selection) if self.selection else None)
             if not written:
-                self.status.set("Zwischenablage ist leer")
+                self.status.set(tr("Zwischenablage ist leer"))
                 return
             self.selection = set(written)
             self.bank_tab.matrix.set_selection(self.selection, notify=False)
-            self.refresh(f"{len(written)} Patch(es) eingefügt")
+            self.refresh(tr("{count} Patch(es) eingefügt", count=len(written)))
         except Exception as exc:
-            self._show_error("Einfügen nicht möglich", exc)
+            self._show_error(tr("Einfügen nicht möglich"), exc)
 
     def clear_selected(self) -> None:
         selected = sorted(self.selection)
         occupied_count = sum(self.project.slots[index] is not None for index in selected)
         if not messagebox.askyesno(
-            "Plätze auf INIT SAW setzen",
-            f"{len(selected)} ausgewählte(n) Platz/Plätze auf INIT SAW zurücksetzen?"
-            + (f"\n\nDabei werden {occupied_count} vorhandene Patch(es) ersetzt." if occupied_count else ""),
+            tr("Plätze auf INIT SAW setzen"),
+            tr("{count} ausgewählte(n) Platz/Plätze auf INIT SAW zurücksetzen?", count=len(selected))
+            + (tr(
+                "\n\nDabei werden {occupied_count} vorhandene Patch(es) ersetzt.",
+                occupied_count=occupied_count,
+            ) if occupied_count else ""),
             parent=self.root,
         ):
             return
@@ -703,9 +827,13 @@ class MainWindow:
         selected = sorted(self.selection)
         occupied_count = sum(self.project.slots[index] is not None for index in selected)
         if occupied_count and not messagebox.askyesno(
-            "Neuer Patch",
-            f"INIT SAW in {len(selected)} ausgewählte(n) Platz/Plätze einsetzen?\n\n"
-            f"Dabei werden {occupied_count} vorhandene Patch(es) ersetzt.",
+            tr("Neuer Patch"),
+            tr(
+                "INIT SAW in {count} ausgewählte(n) Platz/Plätze einsetzen?\n\n"
+                "Dabei werden {occupied_count} vorhandene Patch(es) ersetzt.",
+                count=len(selected),
+                occupied_count=occupied_count,
+            ),
             parent=self.root,
         ):
             return
@@ -714,41 +842,41 @@ class MainWindow:
     def _initialize_indices(self, indices: list[int]) -> None:
         init_patch = create_init_patch(source_device_id=self.project.device_id)
         self.editor.initialize(indices, init_patch)
-        self.refresh(f"{len(indices)} Platz/Plätze auf INIT SAW gesetzt")
+        self.refresh(tr("{count} Platz/Plätze auf INIT SAW gesetzt", count=len(indices)))
 
     def delete_and_shift(self) -> None:
         index = self._single_occupied_index()
         if index is None:
             return
         if messagebox.askyesno(
-            "Löschen und nachrücken",
-            "Patch löschen und alle folgenden Slots um eine Position nachrücken?",
+            tr("Löschen und nachrücken"),
+            tr("Patch löschen und alle folgenden Slots um eine Position nachrücken?"),
             parent=self.root,
         ):
             self.editor.delete_and_shift(index)
-            self.refresh("Patch gelöscht; folgende Slots nachgerückt")
+            self.refresh(tr("Patch gelöscht; folgende Slots nachgerückt"))
 
     def duplicate_to(self) -> None:
         source = self._single_occupied_index()
         if source is None:
             return
-        target = self._ask_target_slot("Duplizieren nach", source)
+        target = self._ask_target_slot(tr("Duplizieren nach"), source)
         if target is None:
             return
         if self.project.slots[target] is not None and not messagebox.askyesno(
-            "Ziel belegt", "Zielpatch ersetzen?", parent=self.root
+            tr("Ziel belegt"), tr("Zielpatch ersetzen?"), parent=self.root
         ):
             return
         self.editor.duplicate(source, target)
         self.selection = {target}
         self.bank_tab.matrix.set_selection(self.selection, notify=False)
-        self.refresh("Patch dupliziert")
+        self.refresh(tr("Patch dupliziert"))
 
     def move_dialog(self) -> None:
         source = self._single_occupied_index()
         if source is None:
             return
-        target = self._ask_target_slot("Verschieben/Tauschen nach", source)
+        target = self._ask_target_slot(tr("Verschieben/Tauschen nach"), source)
         if target is not None:
             self.move_or_swap(source, target)
 
@@ -759,7 +887,7 @@ class MainWindow:
             self.bank_tab.matrix.set_selection(self.selection, notify=False)
             self.refresh(f"Slot {source // 8 + 1}-{source % 8 + 1} → {target // 8 + 1}-{target % 8 + 1}")
         except Exception as exc:
-            self._show_error("Patch konnte nicht verschoben werden", exc)
+            self._show_error(tr("Patch konnte nicht verschoben werden"), exc)
 
     def move_selected(self, delta: int) -> None:
         if len(self.selection) != 1:
@@ -777,29 +905,32 @@ class MainWindow:
             self.editor.sort(key, reverse=reverse)
             self.selection = {0}
             self.bank_tab.matrix.set_selection(self.selection, notify=False)
-            self.refresh("Bank sortiert")
+            self.refresh(tr("Bank sortiert"))
         except Exception as exc:
-            self._show_error("Sortieren nicht möglich", exc)
+            self._show_error(tr("Sortieren nicht möglich"), exc)
 
     def undo(self) -> None:
         if self.editor.undo():
-            self.refresh("Änderung rückgängig gemacht")
+            self.refresh(tr("Änderung rückgängig gemacht"))
         else:
-            self.status.set("Nichts rückgängig zu machen")
+            self.status.set(tr("Nichts rückgängig zu machen"))
 
     def redo(self) -> None:
         if self.editor.redo():
-            self.refresh("Änderung wiederholt")
+            self.refresh(tr("Änderung wiederholt"))
         else:
-            self.status.set("Nichts zu wiederholen")
+            self.status.set(tr("Nichts zu wiederholen"))
 
     def select_all(self) -> None:
         self.selection = set(range(64))
         self.bank_tab.matrix.set_selection(self.selection, notify=False)
-        self.refresh("Alle Slots ausgewählt")
+        self.refresh(tr("Alle Slots ausgewählt"))
 
     def _reject_busy_midi_operation(self) -> None:
-        message = f"Eine MIDI-Übertragung läuft bereits: {self.midi_operations.active_label}."
+        message = tr(
+            "Eine MIDI-Übertragung läuft bereits: {active_label}.",
+            active_label=translate_message(self.midi_operations.active_label),
+        )
         self.midi_tab.set_status(message)
         self.status.set(message)
 
@@ -896,11 +1027,11 @@ class MainWindow:
                 continue
             self._set_midi_ui_active(False)
             if kind == "success":
-                self._record_midi(token, "Abgeschlossen")
+                self._record_midi(token, tr("Abgeschlossen"))
                 if success is not None:
                     success(payload)
             else:
-                self._record_midi(token, f"Fehlgeschlagen: {payload}")
+                self._record_midi(token, tr("Fehlgeschlagen: {payload}", payload=translate_message(payload)))
                 if error is not None:
                     error(payload)
 
@@ -916,25 +1047,29 @@ class MainWindow:
             self._reject_busy_midi_operation()
             return
         self._set_midi_ui_active(True, label=self.midi_operations.active_label)
-        self._record_midi(token, "MIDI-Ports werden aktualisiert")
+        self._record_midi(token, tr("MIDI-Ports werden aktualisiert"))
         try:
             output_ports = list_midi_output_ports()
             input_ports = list_midi_input_ports()
             self.midi_tab.set_ports(output_ports, input_ports)
             message = (
-                f"{len(output_ports)} MIDI-Ausgänge und {len(input_ports)} MIDI-Eingänge gefunden; "
-                "bitte die beiden tatsächlich mit dem D-50 verbundenen Ports auswählen."
+                tr(
+                    "{count} MIDI-Ausgänge und {count2} MIDI-Eingänge gefunden; bitte die beiden "
+                    "tatsächlich mit dem D-50 verbundenen Ports auswählen.",
+                    count=len(output_ports),
+                    count2=len(input_ports),
+                )
             )
             if not output_ports or not input_ports:
-                message = "Für Bank-Handshake werden ein MIDI-Ausgang und ein MIDI-Eingang benötigt."
+                message = tr("Für Bank-Handshake werden ein MIDI-Ausgang und ein MIDI-Eingang benötigt.")
             self.midi_tab.set_status(message)
         except Exception as exc:
             self.midi_tab.set_ports((), ())
-            self.midi_tab.set_status(f"MIDI nicht verfügbar: {exc}")
+            self.midi_tab.set_status(tr("MIDI nicht verfügbar: {exc}", exc=translate_message(exc)))
             if show_errors:
-                self._show_error("MIDI-Ports konnten nicht gelesen werden", exc)
+                self._show_error(tr("MIDI-Ports konnten nicht gelesen werden"), exc)
         finally:
-            self._record_midi(token, "Portaktualisierung beendet")
+            self._record_midi(token, tr("Portaktualisierung beendet"))
             self.midi_operations.finish(token)
             self._set_midi_ui_active(False)
 
@@ -946,19 +1081,27 @@ class MainWindow:
         self._set_midi_ui_active(True, label=self.midi_operations.active_label)
         try:
             output_name, input_name, _device_id = self.midi_tab.selected_bank_settings()
-            self._record_midi(token, f"Teste Ausgang '{output_name}' und Eingang '{input_name}'")
+            self._record_midi(token, tr(
+                "Teste Ausgang '{output_name}' und Eingang '{input_name}'",
+                output_name=output_name,
+                input_name=input_name,
+            ))
             test_midi_output_port(output_name)
             test_midi_input_port(input_name)
             message = (
-                f"Ausgang '{output_name}' und Eingang '{input_name}' lassen sich öffnen. "
-                "Es wurden keine MIDI-Daten gesendet."
+                tr(
+                    "Ausgang '{output_name}' und Eingang '{input_name}' lassen sich öffnen. Es "
+                    "wurden keine MIDI-Daten gesendet.",
+                    output_name=output_name,
+                    input_name=input_name,
+                )
             )
             self.midi_tab.set_status(message)
-            self.status.set("MIDI-Ein-/Ausgangstest erfolgreich")
+            self.status.set(tr("MIDI-Ein-/Ausgangstest erfolgreich"))
         except Exception as exc:
-            self._show_error("MIDI-Ein-/Ausgangstest fehlgeschlagen", exc)
+            self._show_error(tr("MIDI-Ein-/Ausgangstest fehlgeschlagen"), exc)
         finally:
-            self._record_midi(token, "Porttest beendet")
+            self._record_midi(token, tr("Porttest beendet"))
             self.midi_operations.finish(token)
             self._set_midi_ui_active(False)
 
@@ -973,14 +1116,14 @@ class MainWindow:
         try:
             port_name, device_id, delay_ms = self.midi_tab.selected_preview_settings()
             if not port_name:
-                raise MidiTransferError("Bitte zuerst im MIDI-Tab einen Ausgang auswählen")
+                raise MidiTransferError(tr("Bitte zuerst im MIDI-Tab einen Ausgang auswählen"))
         except Exception as exc:
-            self._show_error("Patch konnte nicht in den Temporary Buffer gesendet werden", exc)
+            self._show_error(tr("Patch konnte nicht in den Temporary Buffer gesendet werden"), exc)
             return
 
         self._begin_async_midi_operation(
             MidiOperation.PREVIEW,
-            status=f"Sende „{patch.name}“ an den D-50 Temporary Buffer …",
+            status=tr("Sende „{name}“ an den D-50 Temporary Buffer …", name=patch.name),
             thread_name="D50PatchPreview",
             worker_operation=lambda token, progress: send_temporary_patch(
                 patch,
@@ -993,7 +1136,7 @@ class MainWindow:
             ),
             progress=lambda value: self._show_preview_progress(port_name, value),
             success=self._finish_preview_success,
-            error=lambda exc: self._show_error("Patch-Vorschau fehlgeschlagen", exc),
+            error=lambda exc: self._show_error(tr("Patch-Vorschau fehlgeschlagen"), exc),
         )
 
     def _show_preview_progress(self, port_name: str, value: object) -> None:
@@ -1002,18 +1145,28 @@ class MainWindow:
             self.diagnostics_tab.append(payload[0])
             return
         current, total = payload
-        self.midi_tab.set_progress("Patch-Vorschau", current, total)
-        self.midi_tab.set_status(f"Sende DT1-Nachricht {current} von {total} an '{port_name}' …")
+        self.midi_tab.set_progress(tr("Patch-Vorschau"), current, total)
+        self.midi_tab.set_status(tr(
+            "Sende DT1-Nachricht {current} von {total} an '{port_name}' …",
+            current=current,
+            total=total,
+            port_name=port_name,
+        ))
 
     def _finish_preview_success(self, report) -> None:
         message = (
-            f"„{report.patch_name}“ wurde mit {report.message_count} DT1-Nachrichten "
-            f"({report.data_byte_count} Patchbytes) gesendet. Der Empfang wurde vom D-50 nicht bestätigt. "
-            "Die Vorschau bleibt experimentell; interne Patchplätze und Reverbs wurden nicht adressiert."
+            tr(
+                "„{patch_name}“ wurde mit {message_count} DT1-Nachrichten ({data_byte_count} "
+                "Patchbytes) gesendet. Der Empfang wurde vom D-50 nicht bestätigt. Die Vorschau "
+                "bleibt experimentell; interne Patchplätze und Reverbs wurden nicht adressiert.",
+                patch_name=report.patch_name,
+                message_count=report.message_count,
+                data_byte_count=report.data_byte_count,
+            )
         )
         self.midi_tab.set_status(message)
-        self.midi_tab.reset_progress("Patch-Vorschau abgeschlossen")
-        self.status.set(f"Patch-Vorschau gesendet: {report.patch_name}")
+        self.midi_tab.reset_progress(tr("Patch-Vorschau abgeschlossen"))
+        self.status.set(tr("Patch-Vorschau gesendet: {patch_name}", patch_name=report.patch_name))
 
     @property
     def bank_transfer_active(self) -> bool:
@@ -1028,41 +1181,48 @@ class MainWindow:
             return
         if not self.project.has_complete_reverbs:
             messagebox.showerror(
-                "Bank-Senden blockiert",
-                "Die Reverb-Basis 17–32 fehlt. Eine vollständige D-50-Bank kann so nicht gesendet werden.",
+                tr("Bank-Senden blockiert"),
+                tr("Die Reverb-Basis 17–32 fehlt. Eine vollständige D-50-Bank kann so nicht gesendet werden."),
                 parent=self.root,
             )
             return
         try:
             output_name, input_name, device_id = self.midi_tab.selected_bank_settings()
             if not output_name or not input_name:
-                raise MidiTransferError("Bitte MIDI-Ausgang und MIDI-Eingang für den D-50 auswählen")
+                raise MidiTransferError(tr("Bitte MIDI-Ausgang und MIDI-Eingang für den D-50 auswählen"))
             filled_count = self.project.empty_count
             fill_patch = create_init_patch(source_device_id=device_id) if filled_count else None
             bank = self.project.to_bank(fill_patch=fill_patch)
         except Exception as exc:
-            self._show_error("Bank kann nicht für MIDI vorbereitet werden", exc)
+            self._show_error(tr("Bank kann nicht für MIDI vorbereitet werden"), exc)
             return
 
         details = (
-            "ACHTUNG: Der folgende Handshake überschreibt die komplette interne D-50-Bank:\n\n"
-            "• 64 Patchplätze\n"
-            "• Reverbprogramme 17–32\n\n"
-            f"Arbeitsbank: {self.project.label}\n"
-            f"Device ID: {device_id:02X}h"
+            tr(
+                "ACHTUNG: Der folgende Handshake überschreibt die komplette interne D-50-Bank:\n\n"
+                "• 64 Patchplätze\n• Reverbprogramme 17–32\n\nArbeitsbank: {label}\n"
+                "Device ID: {device_id:02X}h",
+                label=self.project.label,
+                device_id=device_id,
+            )
         )
         if filled_count:
-            details += f"\n{filled_count} leere App-Slots werden als INIT SAW gesendet."
+            details += tr(
+                "\n{filled_count} leere App-Slots werden als INIT SAW gesendet.",
+                filled_count=filled_count,
+            )
         details += (
-            "\n\nVorher Backup erstellen, Memory Protect ausschalten und den D-50 "
-            "in DATA TRANSFER → B.Load bereitstellen. Jetzt senden?"
+            tr(
+                "\n\nVorher Backup erstellen, Memory Protect ausschalten und den D-50 "
+                "in DATA TRANSFER → B.Load bereitstellen. Jetzt senden?"
+            )
         )
-        if not messagebox.askyesno("Komplette Bank an D-50 senden", details, parent=self.root):
+        if not messagebox.askyesno(tr("Komplette Bank an D-50 senden"), details, parent=self.root):
             return
 
         self._begin_bank_transfer(
             MidiOperation.BANK_SEND,
-            status="Handshake mit D-50 B.Load wird gestartet…",
+            status=tr("Handshake mit D-50 B.Load wird gestartet…"),
             operation=lambda progress, cancelled, job_id: send_full_bank_handshake(
                 bank,
                 output_port_name=output_name,
@@ -1084,22 +1244,24 @@ class MainWindow:
         try:
             output_name, input_name, device_id = self.midi_tab.selected_bank_settings()
             if not output_name or not input_name:
-                raise MidiTransferError("Bitte MIDI-Ausgang und MIDI-Eingang für den D-50 auswählen")
+                raise MidiTransferError(tr("Bitte MIDI-Ausgang und MIDI-Eingang für den D-50 auswählen"))
         except Exception as exc:
-            self._show_error("Bankempfang kann nicht gestartet werden", exc)
+            self._show_error(tr("Bankempfang kann nicht gestartet werden"), exc)
             return
         if not messagebox.askokcancel(
-            "Komplette Bank vom D-50 empfangen",
-            "Die Anwendung öffnet jetzt beide MIDI-Ports und wartet auf den Handshake.\n\n"
-            "Danach am D-50 DATA TRANSFER → B.Dump starten. Die empfangene Bank ersetzt erst nach "
-            "vollständiger Prüfung die aktuelle Arbeitsbank. Fortfahren?",
+            tr("Komplette Bank vom D-50 empfangen"),
+            tr(
+                "Die Anwendung öffnet jetzt beide MIDI-Ports und wartet auf den Handshake.\n\n"
+                "Danach am D-50 DATA TRANSFER → B.Dump starten. Die empfangene Bank ersetzt erst nach "
+                "vollständiger Prüfung die aktuelle Arbeitsbank. Fortfahren?"
+            ),
             parent=self.root,
         ):
             return
 
         self._begin_bank_transfer(
             MidiOperation.BANK_RECEIVE,
-            status="MIDI-Ports geöffnet; jetzt am D-50 B.Dump starten…",
+            status=tr("MIDI-Ports geöffnet; jetzt am D-50 B.Dump starten…"),
             operation=lambda progress, cancelled, job_id: receive_full_bank_handshake(
                 output_port_name=output_name,
                 input_port_name=input_name,
@@ -1114,7 +1276,7 @@ class MainWindow:
 
     def _begin_bank_transfer(self, midi_operation: MidiOperation, *, status: str, operation, success) -> None:
         self._bank_cancel_event.clear()
-        self.midi_tab.reset_progress("Handshake wird vorbereitet")
+        self.midi_tab.reset_progress(tr("Handshake wird vorbereitet"))
         self._begin_async_midi_operation(
             midi_operation,
             status=status,
@@ -1132,51 +1294,64 @@ class MainWindow:
 
     def _finish_bank_send(self, report: BankSendReport) -> None:
         message = (
-            f"Bank '{report.bank_label}' vollständig gesendet: {report.data_message_count} DAT-Blöcke, "
-            f"{report.data_byte_count} Byte, jeder Block vom D-50 bestätigt."
+            tr(
+                "Bank '{bank_label}' vollständig gesendet: {data_message_count} DAT-Blöcke, "
+                "{data_byte_count} Byte, jeder Block vom D-50 bestätigt.",
+                bank_label=report.bank_label,
+                data_message_count=report.data_message_count,
+                data_byte_count=report.data_byte_count,
+            )
         )
         self.midi_tab.set_status(message)
-        self.midi_tab.reset_progress("Bank-Senden abgeschlossen")
-        self.status.set("D-50-Bank per Handshake gesendet")
-        messagebox.showinfo("Bankübertragung abgeschlossen", message, parent=self.root)
+        self.midi_tab.reset_progress(tr("Bank-Senden abgeschlossen"))
+        self.status.set(tr("D-50-Bank per Handshake gesendet"))
+        messagebox.showinfo(tr("Bankübertragung abgeschlossen"), message, parent=self.root)
 
     def _finish_bank_receive(self, report: BankReceiveReport) -> None:
         self.editor.replace_project(BankProject.from_bank(report.bank), mark_dirty=True)
         self.selection = {0}
         self.bank_tab.matrix.set_selection(self.selection, notify=False)
         duplicate_note = (
-            f" · {report.duplicate_data_message_count} Dublette(n)"
+            tr(
+                " · {duplicate_data_message_count} Dublette(n)",
+                duplicate_data_message_count=report.duplicate_data_message_count,
+            )
             if report.duplicate_data_message_count
             else ""
         )
         self.refresh(
-            f"D-50-Bank empfangen: {report.unique_data_block_count} eindeutige DAT-Blöcke / "
-            f"{report.data_byte_count} Byte{duplicate_note}"
+            tr(
+                "D-50-Bank empfangen: {unique_data_block_count} eindeutige DAT-Blöcke / "
+                "{data_byte_count} Byte{duplicate_note}",
+                unique_data_block_count=report.unique_data_block_count,
+                data_byte_count=report.data_byte_count,
+                duplicate_note=duplicate_note,
+            )
         )
         self.midi_tab.set_status(
-            "Vollständige D-50-Bank empfangen und geprüft. Bitte als Projekt oder SysEx sichern."
+            tr("Vollständige D-50-Bank empfangen und geprüft. Bitte als Projekt oder SysEx sichern.")
         )
-        self.midi_tab.reset_progress("Bank-Empfang abgeschlossen")
+        self.midi_tab.reset_progress(tr("Bank-Empfang abgeschlossen"))
         messagebox.showinfo(
-            "Bank empfangen",
-            "64 Patches und Reverbs 17–32 wurden vollständig empfangen und in die Arbeitsbank übernommen.",
+            tr("Bank empfangen"),
+            tr("64 Patches und Reverbs 17–32 wurden vollständig empfangen und in die Arbeitsbank übernommen."),
             parent=self.root,
         )
 
     def _finish_bank_transfer_error(self, exc: BaseException) -> None:
         if isinstance(exc, BankTransferCancelled):
-            self.midi_tab.set_status("Bankübertragung wurde abgebrochen.")
-            self.midi_tab.reset_progress("Abgebrochen")
-            self.status.set("MIDI-Bankübertragung abgebrochen")
+            self.midi_tab.set_status(tr("Bankübertragung wurde abgebrochen."))
+            self.midi_tab.reset_progress(tr("Abgebrochen"))
+            self.status.set(tr("MIDI-Bankübertragung abgebrochen"))
             return
-        self.midi_tab.reset_progress("Übertragung fehlgeschlagen")
-        self._show_error("MIDI-Bankübertragung fehlgeschlagen", exc)
+        self.midi_tab.reset_progress(tr("Übertragung fehlgeschlagen"))
+        self._show_error(tr("MIDI-Bankübertragung fehlgeschlagen"), exc)
 
     def cancel_bank_transfer(self) -> None:
         if not self.bank_transfer_active:
             return
         self._bank_cancel_event.set()
-        self.midi_tab.set_status("Abbruch angefordert; Handshake wird sicher beendet…")
+        self.midi_tab.set_status(tr("Abbruch angefordert; Handshake wird sicher beendet…"))
 
     def show_context_menu(self, index: int, x: int, y: int) -> None:
         if self.selection != {index}:
@@ -1188,7 +1363,7 @@ class MainWindow:
         menu = tk.Menu(self.root, tearoff=False)
         if occupied:
             menu.add_command(
-                label="Vorhören (experimentell): Dump into Buffer",
+                label=tr("Vorhören (experimentell): Dump into Buffer"),
                 command=self.send_selected_to_buffer,
                 state="disabled" if self.midi_operations.is_busy else "normal",
             )
@@ -1201,10 +1376,10 @@ class MainWindow:
             menu.add_command(label=tr("duplicate"), command=self.duplicate_to)
             menu.add_command(label=tr("move"), command=self.move_dialog)
             menu.add_separator()
-            menu.add_command(label="Platz leeren (INIT SAW)", command=self.clear_selected)
+            menu.add_command(label=tr("Platz leeren (INIT SAW)"), command=self.clear_selected)
             menu.add_command(label=tr("delete_shift"), command=self.delete_and_shift)
         else:
-            menu.add_command(label="Neuer Patch (INIT SAW)", command=self.initialize_selected)
+            menu.add_command(label=tr("Neuer Patch (INIT SAW)"), command=self.initialize_selected)
             menu.add_separator()
             menu.add_command(label=tr("import_patches"), command=self.import_singles)
             menu.add_command(label=tr("paste"), command=self.paste)
@@ -1216,7 +1391,7 @@ class MainWindow:
     def _ask_target_slot(self, title: str, source: int) -> int | None:
         value = simpledialog.askstring(
             title,
-            "Zielslot (z. B. 3-5, I35 oder 21):",
+            tr("Zielslot (z. B. 3-5, I35 oder 21):"),
             initialvalue=f"{source // 8 + 1}-{source % 8 + 1}",
             parent=self.root,
         )
@@ -1225,7 +1400,7 @@ class MainWindow:
         try:
             return self._parse_slot(value)
         except ValueError as exc:
-            messagebox.showerror("Ungültiger Zielslot", str(exc), parent=self.root)
+            messagebox.showerror(tr("Ungültiger Zielslot"), str(exc), parent=self.root)
             return None
 
     @staticmethod
@@ -1238,47 +1413,58 @@ class MainWindow:
         elif normalized.isdigit() and 1 <= int(normalized) <= 64:
             return int(normalized) - 1
         else:
-            raise ValueError("Slot als 1-1 bis 8-8, I11 bis I88 oder 1 bis 64 eingeben")
+            raise ValueError(tr("Slot als 1-1 bis 8-8, I11 bis I88 oder 1 bis 64 eingeben"))
         if len(parts) != 2 or not all(part.isdigit() for part in parts):
-            raise ValueError("Ungültiges Slotformat")
+            raise ValueError(tr("Ungültiges Slotformat"))
         row, column = (int(part) for part in parts)
         if not 1 <= row <= 8 or not 1 <= column <= 8:
-            raise ValueError("Bank- und Patchnummer müssen zwischen 1 und 8 liegen")
+            raise ValueError(tr("Bank- und Patchnummer müssen zwischen 1 und 8 liegen"))
         return (row - 1) * 8 + column - 1
 
     def _single_occupied_index(self, *, show_error: bool = True) -> int | None:
         if len(self.selection) != 1:
             if show_error:
-                messagebox.showinfo("Auswahl", "Bitte genau einen belegten Slot auswählen.", parent=self.root)
+                messagebox.showinfo(tr("Auswahl"), tr("Bitte genau einen belegten Slot auswählen."), parent=self.root)
             return None
         index = next(iter(self.selection))
         if self.project.slots[index] is None:
             if show_error:
-                messagebox.showinfo("Auswahl", "Der ausgewählte Slot ist leer.", parent=self.root)
+                messagebox.showinfo(tr("Auswahl"), tr("Der ausgewählte Slot ist leer."), parent=self.root)
             return None
         return index
 
     def _show_error(self, title: str, exc: BaseException, path: str | Path | None = None) -> None:
-        context = f"\n\nDatei: {path}" if path else ""
-        messagebox.showerror(title, f"{exc}{context}", parent=self.root)
-        self.diagnostics_tab.append(f"FEHLER: {title}: {exc}{context}")
+        context = tr("\n\nDatei: {path}", path=path) if path else ""
+        messagebox.showerror(title, f"{translate_message(exc)}{context}", parent=self.root)
+        self.diagnostics_tab.append(tr(
+            "FEHLER: {title}: {exc}{context}",
+            title=title,
+            exc=translate_message(exc),
+            context=context,
+        ))
         self.status.set(title)
 
     def show_about(self) -> None:
         messagebox.showinfo(
-            "Über D-50 Patch Librarian",
-            f"D-50 Patch Librarian v{__version__}\n\n"
-            "Bankeditor, Dateiworkflows und vollständiger MIDI-Bank-Handshake\n"
-            "Kein Klangparameter-Editor\n\n"
-            "Experimentelle Patch-Vorschau sowie vollständiges Bank-Senden und -Empfangen.",
+            tr("Über D-50 Patch Librarian"),
+            tr(
+                "D-50 Patch Librarian v{__version__}\n\n"
+                "Bankeditor, Dateiworkflows und vollständiger MIDI-Bank-Handshake\n"
+                "Kein Klangparameter-Editor\n\n"
+                "Experimentelle Patch-Vorschau sowie vollständiges Bank-Senden und -Empfangen.",
+                __version__=__version__,
+            ),
             parent=self.root,
         )
 
     def close(self) -> None:
         if self.midi_operations.is_busy:
             messagebox.showwarning(
-                "MIDI-Operation läuft",
-                f"Bitte zuerst '{self.midi_operations.active_label}' beenden und auf den Abschluss warten.",
+                tr("MIDI-Operation läuft"),
+                tr(
+                    "Bitte zuerst '{active_label}' beenden und auf den Abschluss warten.",
+                    active_label=translate_message(self.midi_operations.active_label),
+                ),
                 parent=self.root,
             )
             return

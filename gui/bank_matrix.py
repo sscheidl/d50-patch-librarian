@@ -6,10 +6,11 @@ from collections.abc import Callable
 import tkinter as tk
 from tkinter import ttk
 
+from app.i18n import tr
 from domain.project import BankProject
 
+from . import theme
 from .reverb_display import present_reverb_status
-from .theme import BLUE, BORDER, GOLD, HOVER, MUTED, PANEL, SELECTION, TEXT
 
 SelectionCallback = Callable[[set[int]], None]
 IndexCallback = Callable[[int], None]
@@ -18,6 +19,7 @@ MoveCallback = Callable[[int, int], None]
 
 class BankMatrix(ttk.Frame):
     DRAG_THRESHOLD_PIXELS = 6
+    WHEEL_NOTCH = 120
 
     def __init__(
         self,
@@ -40,6 +42,7 @@ class BankMatrix(ttk.Frame):
         self.drag_active = False
         self.drag_target: int | None = None
         self._occupied_indices: set[int] = set()
+        self._wheel_delta = 0
         self.buttons: list[tk.Button] = []
         # A native Windows button draws no highlight ring, so each slot sits in a
         # frame whose background is the visible border (gold when selected).
@@ -52,7 +55,7 @@ class BankMatrix(ttk.Frame):
             self.rowconfigure(row, weight=1, uniform="slots")
             for column in range(8):
                 index = row * 8 + column
-                frame = tk.Frame(self, background=BORDER, borderwidth=0, highlightthickness=0)
+                frame = tk.Frame(self, background=theme.BORDER, borderwidth=0, highlightthickness=0)
                 frame.grid(row=row, column=column, sticky="nsew", padx=2, pady=2)
                 frame.rowconfigure(0, weight=1)
                 frame.columnconfigure(0, weight=1)
@@ -80,6 +83,13 @@ class BankMatrix(ttk.Frame):
                 self.frames.append(frame)
                 self._widget_indices[button] = index
                 self._widget_indices[frame] = index
+        # The wheel and arrow keys only change the selection, never the bank or MIDI.
+        for widget in (self, *self.buttons, *self.frames):
+            widget.bind("<MouseWheel>", self._wheel)
+            for key, row_step, column_step in (("Up", -1, 0), ("Down", 1, 0), ("Left", 0, -1), ("Right", 0, 1)):
+                widget.bind(f"<{key}>", lambda _event, r=row_step, c=column_step: self._arrow(r, c))
+                # "<Up>" alone would also catch Alt+Up, which moves the patch.
+                widget.bind(f"<Alt-{key}>", lambda _event: None)
 
     def set_selection(self, indices: set[int] | list[int] | tuple[int, ...], *, notify: bool = True) -> None:
         normalized = {index for index in indices if 0 <= index < 64}
@@ -87,6 +97,35 @@ class BankMatrix(ttk.Frame):
         self.anchor = min(self.selected)
         if notify:
             self.on_selection(set(self.selected))
+
+    def _wheel(self, event: tk.Event) -> str:
+        if self.drag_source is not None:
+            return "break"
+        # Touchpads report fractions of a notch; collect them.
+        if self._wheel_delta * event.delta < 0:
+            self._wheel_delta = 0
+        self._wheel_delta += event.delta
+        notches = int(self._wheel_delta / self.WHEEL_NOTCH)
+        if notches:
+            self._wheel_delta -= notches * self.WHEEL_NOTCH
+            self._select_single(self.anchor - notches)
+        return "break"
+
+    def _arrow(self, row_step: int, column_step: int) -> str:
+        row, column = divmod(self.anchor, 8)
+        row, column = row + row_step, column + column_step
+        if 0 <= row < 8 and 0 <= column < 8:
+            self._select_single(row * 8 + column)
+        return "break"
+
+    def _select_single(self, index: int) -> None:
+        index = max(0, min(63, index))
+        if self.selected == {index}:
+            return
+        self.focus_set()
+        self.anchor = index
+        self.selected = {index}
+        self.on_selection(set(self.selected))
 
     def select_all(self) -> None:
         self.selected = set(range(64))
@@ -150,9 +189,9 @@ class BankMatrix(ttk.Frame):
         # The slot frame is the visible border (a native Windows button draws no
         # highlight ring): blue for the drop target, gold when selected.
         if previous is not None:
-            self.frames[previous].configure(background=GOLD if previous in self.selected else BORDER)
+            self.frames[previous].configure(background=theme.GOLD if previous in self.selected else theme.BORDER)
         if index is not None:
-            self.frames[index].configure(background=BLUE)
+            self.frames[index].configure(background=theme.BLUE)
 
     def _index_for_widget(self, widget: tk.Misc | None) -> int | None:
         current = widget
@@ -179,27 +218,27 @@ class BankMatrix(ttk.Frame):
             row, column = divmod(index, 8)
             slot_label = f"{row + 1}-{column + 1}"
             if slot is None:
-                text = f"{slot_label}\n— leer —"
-                background = PANEL
-                foreground = MUTED
+                text = tr("{slot_label}\n— leer —", slot_label=slot_label)
+                background = theme.PANEL
+                foreground = theme.MUTED
             else:
                 presentation = present_reverb_status(slot.patch.reverb_status)
                 text = (
                     f"{slot_label}  R{slot.patch.reverb_type:02d}{presentation.marker}\n"
-                    f"{slot.patch.name or '(ohne Namen)'}"
+                    f"{slot.patch.name or tr('(ohne Namen)')}"
                 )
                 background = presentation.background
-                foreground = TEXT
+                foreground = theme.TEXT
             selected = index in self.selected
             button.configure(
                 text=text,
-                background=SELECTION if selected else background,
-                activebackground=SELECTION if selected else HOVER,
+                background=theme.SELECTION if selected else background,
+                activebackground=theme.SELECTION if selected else theme.HOVER,
                 foreground=foreground,
                 activeforeground=foreground,
             )
             if index == self.drag_target:
-                frame_color = BLUE
+                frame_color = theme.BLUE
             else:
-                frame_color = GOLD if selected else BORDER
+                frame_color = theme.GOLD if selected else theme.BORDER
             self.frames[index].configure(background=frame_color)
