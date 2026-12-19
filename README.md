@@ -183,6 +183,10 @@ Der Release-Build ist eine Windows-GUI ohne Konsolenfenster. Ein Doppelklick auf
 angeschlossenen D-50 und ohne MIDI-Pakete. Die Diagnose-CLI bleibt über Quellstart oder den
 Debug-Build mit Unterbefehlen verfügbar.
 
+Beide Builds legen die Lizenztexte aller mitgelieferten Bibliotheken im Ordner `licenses` ab.
+`scripts\collect_licenses.py` liest dafür das fertige Paket aus und bricht ab, wenn zu einem
+Bestandteil keine Lizenz bekannt ist.
+
 ## Architektur
 
 ```text

@@ -6,6 +6,7 @@
 - Mausrad und Pfeiltasten wählen in der Matrix den vorherigen oder nächsten Patch aus. Sie verschieben und senden nichts.
 - Das Mausrad verstellt keine Auswahlfelder mehr; bisher konnte es unbemerkt MIDI-Port oder Device-ID ändern.
 - `Strg`-Tastenkürzel funktionieren auch bei aktiver Feststelltaste.
+- Das Windows-Paket enthält im Ordner `licenses` die Lizenztexte aller mitgelieferten Bibliotheken; der Build bricht ab, wenn eine fehlt.
 - Statusleiste und Übertragungsstatus bleiben auch bei kleiner Fenstergröße sichtbar.
 
 ## 0.4.2 – 2026-07-22
