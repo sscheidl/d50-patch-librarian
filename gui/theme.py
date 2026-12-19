@@ -25,6 +25,12 @@ SELECTION = "#514229"
 BLUE = "#8da6c4"
 RED = "#f38b93"
 WARNING_SURFACE = "#30281e"
+# Reverb status fills on the dark theme (Bank Editor matrix and legend).
+REVERB_FIXED = "#222730"
+REVERB_AVAILABLE = "#1f2c23"
+REVERB_MISSING = "#30281e"
+REVERB_RESOLVED = "#1d2c2a"
+REVERB_CONFLICT = "#3a2228"
 
 
 def apply_theme(root: tk.Tk) -> ttk.Style:
