@@ -9,6 +9,7 @@ from tkinter import ttk
 from domain.project import BankProject
 
 from .reverb_display import present_reverb_status
+from .theme import BLUE, BORDER, GOLD, HOVER, MUTED, PANEL, SELECTION, TEXT
 
 SelectionCallback = Callable[[set[int]], None]
 IndexCallback = Callable[[int], None]
@@ -40,6 +41,9 @@ class BankMatrix(ttk.Frame):
         self.drag_target: int | None = None
         self._occupied_indices: set[int] = set()
         self.buttons: list[tk.Button] = []
+        # A native Windows button draws no highlight ring, so each slot sits in a
+        # frame whose background is the visible border (gold when selected).
+        self.frames: list[tk.Frame] = []
         self._widget_indices: dict[tk.Misc, int] = {}
 
         for column in range(8):
@@ -48,27 +52,34 @@ class BankMatrix(ttk.Frame):
             self.rowconfigure(row, weight=1, uniform="slots")
             for column in range(8):
                 index = row * 8 + column
+                frame = tk.Frame(self, background=BORDER, borderwidth=0, highlightthickness=0)
+                frame.grid(row=row, column=column, sticky="nsew", padx=2, pady=2)
+                frame.rowconfigure(0, weight=1)
+                frame.columnconfigure(0, weight=1)
                 button = tk.Button(
-                    self,
+                    frame,
                     text="",
                     font=("Segoe UI", 9),
                     anchor="nw",
                     justify="left",
                     wraplength=88,
-                    relief=tk.RAISED,
-                    borderwidth=1,
+                    relief=tk.FLAT,
+                    borderwidth=0,
+                    highlightthickness=0,
                     padx=7,
                     pady=6,
                     takefocus=True,
                 )
-                button.grid(row=row, column=column, sticky="nsew", padx=2, pady=2)
+                button.grid(row=0, column=0, sticky="nsew", padx=2, pady=2)
                 button.bind("<ButtonPress-1>", lambda event, i=index: self._press(event, i))
                 button.bind("<B1-Motion>", lambda event, i=index: self._motion(event, i))
                 button.bind("<ButtonRelease-1>", lambda event, i=index: self._release(event, i))
                 button.bind("<Double-Button-1>", lambda _event, i=index: self.on_activate(i))
                 button.bind("<Button-3>", lambda event, i=index: self._context(event, i))
                 self.buttons.append(button)
+                self.frames.append(frame)
                 self._widget_indices[button] = index
+                self._widget_indices[frame] = index
 
     def set_selection(self, indices: set[int] | list[int] | tuple[int, ...], *, notify: bool = True) -> None:
         normalized = {index for index in indices if 0 <= index < 64}
@@ -136,14 +147,12 @@ class BankMatrix(ttk.Frame):
             return
         previous = self.drag_target
         self.drag_target = index
+        # The slot frame is the visible border (a native Windows button draws no
+        # highlight ring): blue for the drop target, gold when selected.
         if previous is not None:
-            self.buttons[previous].configure(highlightthickness=0)
+            self.frames[previous].configure(background=GOLD if previous in self.selected else BORDER)
         if index is not None:
-            self.buttons[index].configure(
-                highlightthickness=3,
-                highlightbackground="#0d6efd",
-                highlightcolor="#0d6efd",
-            )
+            self.frames[index].configure(background=BLUE)
 
     def _index_for_widget(self, widget: tk.Misc | None) -> int | None:
         current = widget
@@ -171,8 +180,8 @@ class BankMatrix(ttk.Frame):
             slot_label = f"{row + 1}-{column + 1}"
             if slot is None:
                 text = f"{slot_label}\n— leer —"
-                background = "#f1f1f1"
-                foreground = "#777777"
+                background = PANEL
+                foreground = MUTED
             else:
                 presentation = present_reverb_status(slot.patch.reverb_status)
                 text = (
@@ -180,22 +189,17 @@ class BankMatrix(ttk.Frame):
                     f"{slot.patch.name or '(ohne Namen)'}"
                 )
                 background = presentation.background
-                foreground = "#202020"
-            if index in self.selected:
-                background = "#cfe2ff"
-                relief = tk.SUNKEN
-                borderwidth = 2
-            else:
-                relief = tk.RAISED
-                borderwidth = 1
+                foreground = TEXT
+            selected = index in self.selected
             button.configure(
                 text=text,
-                background=background,
-                activebackground="#b6d4fe",
+                background=SELECTION if selected else background,
+                activebackground=SELECTION if selected else HOVER,
                 foreground=foreground,
-                relief=relief,
-                borderwidth=borderwidth,
-                highlightthickness=3 if index == self.drag_target else 0,
-                highlightbackground="#0d6efd",
-                highlightcolor="#0d6efd",
+                activeforeground=foreground,
             )
+            if index == self.drag_target:
+                frame_color = BLUE
+            else:
+                frame_color = GOLD if selected else BORDER
+            self.frames[index].configure(background=frame_color)

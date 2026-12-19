@@ -1,8 +1,14 @@
 # D-50 Patch Librarian
 
+> **Zwei Stände in diesem Repository:** Dieses Dokument beschreibt die Python-Anwendung. Unter
+> [`native/`](native/README.md) entsteht eine neue Windows-Version in C++ und Qt. Sie ist experimentell und nicht
+> freigegeben.
+
 Windows-Patch-Librarian für den Roland D-50. Version `0.4.2` implementiert einen strikt
 validierenden SysEx-Codec, den grafischen 8×8-Bankeditor und die vollständige bidirektionale
 MIDI-Bankübertragung.
+
+![Vorschau des D-50 Patch Librarian](https://taureon-music.de/images/taureon/dev_lab/D-50-librarian.png)
 
 Die Anwendung ist ein Librarian und Bankwerkzeug, **kein Soundparameter-Editor**.
 

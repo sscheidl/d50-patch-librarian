@@ -10,6 +10,7 @@ from d50.bank_codec import parse_bank
 from domain.project import BankProject
 from gui.main_window import MainWindow
 from gui.bank_matrix import BankMatrix
+from gui.theme import REVERB_AVAILABLE, SELECTION
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows desktop smoke test")
@@ -25,8 +26,8 @@ def test_phase2_window_builds_matrix_and_displays_bank(valid_bank_bytes: bytes, 
         assert app.bank_tab.project_name_var.get() == "GUI Golden"
         assert app.bank_tab.patch_count_var.get() == "64 belegt / 0 leer"
         assert app.bank_tab.reverb_var.get() == "Reverb-Basis 17–32 vollständig"
-        assert app.bank_tab.matrix.buttons[0].cget("background") == "#cfe2ff"
-        assert app.bank_tab.matrix.buttons[16].cget("background") == "#e2f0d9"
+        assert app.bank_tab.matrix.buttons[0].cget("background") == SELECTION
+        assert app.bank_tab.matrix.buttons[16].cget("background") == REVERB_AVAILABLE
         assert "Fest im D-50" in app.bank_tab.details.variables["status"].get()
         assert app.midi_tab.device_id_var.get() == "00"
         assert "GUI Golden" in app.midi_tab.bank_var.get()

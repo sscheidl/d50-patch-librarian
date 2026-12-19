@@ -1,0 +1,18 @@
+D-50 Patch Librarian - Native-Vorschau
+Quellstand: @REVISION@
+
+Das ist ein Entwicklungsstand zum Testen, keine freigegebene Version.
+
+Start: D50PatchLibrarian.exe. Alle Dateien im Ordner zusammenlassen.
+
+Vor dem ersten Test mit einem echten D-50:
+- Die Übertragung wurde bisher nur mit einem simulierten D-50 geprüft.
+- "Bank senden" überschreibt alle 64 Patches und die Reverbs 17-32 im Gerät.
+- Zuerst eine Sicherung anlegen und den Hardware-Testplan befolgen:
+  native/docs/HARDWARE_TEST_PLAN.md im Repository.
+
+Das Programm öffnet oder sucht MIDI-Ports nur auf Knopfdruck. Dieser Ordner
+enthält den WinMM-Weg, nicht Windows MIDI Services.
+
+Einstellungen: %APPDATA%\D50PatchLibrarian
+Lizenzen der enthaltenen Bibliotheken: THIRD-PARTY-NOTICES.txt und licenses/

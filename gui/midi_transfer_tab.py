@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from d50.constants import DEFAULT_DEVICE_ID
+from .theme import GOLD, MUTED
 
 
 class MidiTransferTab(ttk.Frame):
@@ -39,7 +40,7 @@ class MidiTransferTab(ttk.Frame):
                 "Die Patch-Vorschau in Matrix und Patchdetails ist experimentell und kann am realen "
                 "D-50 Partials, Layer oder Splits fehlerhaft initialisieren."
             ),
-            foreground="#555555",
+            foreground=MUTED,
             wraplength=900,
         ).pack(anchor="w", pady=(8, 20))
 
@@ -123,12 +124,12 @@ class MidiTransferTab(ttk.Frame):
             textvariable=self.status_var,
             wraplength=940,
             justify="left",
-            foreground="#444444",
+            foreground=MUTED,
         ).pack(anchor="w", pady=(6, 0))
         ttk.Label(
             progress_frame,
             textvariable=self.activity_var,
-            foreground="#7a5200",
+            foreground=GOLD,
             font=("Segoe UI Semibold", 10),
         ).pack(anchor="w", pady=(6, 0))
 

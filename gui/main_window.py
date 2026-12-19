@@ -50,6 +50,7 @@ from .bank_editor_tab import BankEditorTab
 from .diagnostics_tab import DiagnosticsTab
 from .dialogs.rename_dialog import ask_patch_name
 from .midi_transfer_tab import MidiTransferTab
+from .theme import MUTED, apply_theme
 from .widgets.status_bar import StatusBar
 
 
@@ -86,10 +87,9 @@ class MainWindow:
         self.root.geometry("1500x880")
         self.root.minsize(1180, 720)
         self.root.option_add("*Font", "{Segoe UI} 11")
-        style = ttk.Style(self.root)
-        if "vista" in style.theme_names():
-            style.theme_use("vista")
-        style.configure("Toolbar.TButton", padding=(10, 6))
+        style = apply_theme(self.root)
+        for button_style in ("Toolbar.TButton", "Primary.TButton"):
+            style.configure(button_style, padding=(10, 6))
         style.configure("TNotebook.Tab", padding=(14, 7))
 
     def _build_menu(self) -> None:
@@ -156,13 +156,14 @@ class MainWindow:
             ("INIT SAW", self.initialize_selected),
         )
         for label, command in actions:
-            ttk.Button(toolbar, text=label, command=command, style="Toolbar.TButton").pack(side="left", padx=2)
+            style = "Primary.TButton" if command == self.open_bank else "Toolbar.TButton"
+            ttk.Button(toolbar, text=label, command=command, style=style).pack(side="left", padx=2)
         ttk.Separator(toolbar, orient="vertical").pack(side="left", fill="y", padx=8)
         self.undo_button = ttk.Button(toolbar, text="Undo", command=self.undo, style="Toolbar.TButton")
         self.undo_button.pack(side="left", padx=2)
         self.redo_button = ttk.Button(toolbar, text="Redo", command=self.redo, style="Toolbar.TButton")
         self.redo_button.pack(side="left", padx=2)
-        ttk.Label(toolbar, text="MIDI: Temporary Buffer", foreground="#666666").pack(side="right", padx=8)
+        ttk.Label(toolbar, text="MIDI: Temporary Buffer", foreground=MUTED).pack(side="right", padx=8)
 
     def _build_content(self) -> None:
         self.notebook = ttk.Notebook(self.root)

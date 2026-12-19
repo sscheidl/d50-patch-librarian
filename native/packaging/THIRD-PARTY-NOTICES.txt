@@ -1,0 +1,21 @@
+D-50 Patch Librarian contains the following third-party software. The licence of
+the librarian itself is described in the LICENSE file of its source repository.
+
+TAUREON MIDI Engine 0.3.0, MIT licence, see licenses/TAUREON-MIDI-Engine-MIT.txt
+https://github.com/sscheidl/TAUREON-Synth-Tool-V4
+
+Qt 6.10.3 shared libraries and plugins, copyright The Qt Company Ltd. and
+contributors, used under the GNU LGPL version 3. The texts of LGPL and GPL
+version 3 are in licenses/. The Qt DLLs are separate, unmodified files and may be
+replaced with compatible builds.
+Source:   https://download.qt.io/archive/qt/6.10/6.10.3/
+Licences: https://doc.qt.io/qt-6.10/licensing.html
+          https://doc.qt.io/qt-6.10/licenses-used-in-qt.html
+
+Microsoft Visual C++ runtime, redistributed under the Visual Studio 2022 terms.
+https://learn.microsoft.com/cpp/windows/determining-which-dlls-to-redistribute
+
+Windows MIDI Services files are not included.
+
+Roland and D-50 are trademarks of Roland Corporation. This project is not
+affiliated with Roland.

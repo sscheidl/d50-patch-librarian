@@ -6,6 +6,8 @@ from collections.abc import Callable
 import tkinter as tk
 from tkinter import ttk
 
+from .theme import MUTED, REVERB_AVAILABLE, REVERB_CONFLICT, REVERB_FIXED, REVERB_MISSING
+
 from domain.project import BankProject
 
 from .bank_matrix import BankMatrix
@@ -48,7 +50,7 @@ class BankEditorTab(ttk.Frame):
         )
         ttk.Label(source, textvariable=self.patch_count_var).pack(anchor="w", pady=(8, 0))
         ttk.Label(source, textvariable=self.reverb_var, wraplength=205).pack(anchor="w", pady=(4, 0))
-        ttk.Label(source, textvariable=self.source_var, foreground="#555555", wraplength=205).pack(
+        ttk.Label(source, textvariable=self.source_var, foreground=MUTED, wraplength=205).pack(
             anchor="w", pady=(4, 14)
         )
         ttk.Separator(source).pack(fill="x", pady=4)
@@ -59,10 +61,10 @@ class BankEditorTab(ttk.Frame):
         ttk.Separator(source).pack(fill="x", pady=10)
         ttk.Label(source, text="Reverbstatus", font=("Segoe UI Semibold", 10)).pack(anchor="w")
         legend = (
-            ("#ffffff", "Weiß: Reverb 1–16 fest"),
-            ("#e2f0d9", "Grün: Bank-Reverb vorhanden"),
-            ("#fff3cd", "Gelb: Bank-Reverb fehlt"),
-            ("#f8d7da", "Rot: Reverbkonflikt"),
+            (REVERB_FIXED, "Grau: Reverb 1–16 fest"),
+            (REVERB_AVAILABLE, "Grün: Bank-Reverb vorhanden"),
+            (REVERB_MISSING, "Braun: Bank-Reverb fehlt"),
+            (REVERB_CONFLICT, "Rot: Reverbkonflikt"),
         )
         for color, text in legend:
             row = ttk.Frame(source)
@@ -76,7 +78,7 @@ class BankEditorTab(ttk.Frame):
                 "Tipp:\nStrg/Shift = Mehrfachauswahl\n"
                 "Ziehen = Verschieben/Tauschen\nF2 = Umbenennen\nEntf = auf INIT SAW setzen"
             ),
-            foreground="#555555",
+            foreground=MUTED,
             justify="left",
         ).pack(anchor="w")
 
