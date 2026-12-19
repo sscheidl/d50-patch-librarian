@@ -52,7 +52,7 @@ class PatchDetails(ttk.LabelFrame):
             ttk.Label(
                 self,
                 textvariable=self.variables[key],
-                wraplength=260,
+                wraplength=185,
                 justify="left",
             ).grid(row=row, column=1, sticky="nw", padx=(8, 0), pady=2)
 

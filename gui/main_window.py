@@ -76,6 +76,7 @@ class MainWindow:
         self._bind_shortcuts()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh("Neue leere Arbeitsbank")
+        self._fit_window()
         self._midi_poll_id = self.root.after(25, self._poll_midi_events)
 
     @property
@@ -84,13 +85,30 @@ class MainWindow:
 
     def _configure_root(self) -> None:
         self.root.title(f"{tr('app_title')} v{__version__}")
-        self.root.geometry("1500x880")
-        self.root.minsize(1180, 720)
         self.root.option_add("*Font", "{Segoe UI} 11")
         style = apply_theme(self.root)
         for button_style in ("Toolbar.TButton", "Primary.TButton"):
             style.configure(button_style, padding=(10, 6))
         style.configure("TNotebook.Tab", padding=(14, 7))
+
+    def _fit_window(self) -> None:
+        """Size the window from its content; fonts need more pixels at higher display scaling."""
+        self.root.update_idletasks()
+        screen_width, screen_height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        # Leave room for title bar, menu and taskbar.
+        available_height = screen_height - round(1.15 * self.root.winfo_fpixels("1i"))
+        chrome = self.root.winfo_reqheight() - self.notebook.winfo_reqheight()
+        tab_header = self.notebook.winfo_reqheight() - max(
+            tab.winfo_reqheight() for tab in (self.bank_tab, self.midi_tab, self.diagnostics_tab)
+        )
+        # The transfer status must stay visible however small the window gets.
+        needed_height = chrome + tab_header + self.midi_tab.winfo_reqheight()
+        width = min(max(1500, self.root.winfo_reqwidth()), screen_width)
+        height = min(max(880, self.root.winfo_reqheight()), available_height)
+        x = (screen_width - width) // 2
+        y = max(0, (available_height - height) // 2)
+        self.root.geometry(f"{width}x{height}+{x}+{y}")
+        self.root.minsize(min(1180, screen_width), min(max(720, needed_height), available_height))
 
     def _build_menu(self) -> None:
         menu = tk.Menu(self.root)
@@ -166,6 +184,10 @@ class MainWindow:
         ttk.Label(toolbar, text="MIDI: Temporary Buffer", foreground=MUTED).pack(side="right", padx=8)
 
     def _build_content(self) -> None:
+        # Packed before the notebook: pack clips the widget that comes last.
+        self.status = StatusBar(self.root)
+        self.status.pack(side="bottom", fill="x")
+        ttk.Separator(self.root).pack(side="bottom", fill="x")
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=True)
         self.bank_tab = BankEditorTab(
@@ -195,9 +217,6 @@ class MainWindow:
         self.notebook.add(self.bank_tab, text=tr("tab_bank"))
         self.notebook.add(self.midi_tab, text=tr("tab_midi"))
         self.notebook.add(self.diagnostics_tab, text=tr("tab_diagnostics"))
-        ttk.Separator(self.root).pack(fill="x")
-        self.status = StatusBar(self.root)
-        self.status.pack(fill="x")
         self.refresh_midi_ports(show_errors=False)
 
     def _bind_shortcuts(self) -> None:
