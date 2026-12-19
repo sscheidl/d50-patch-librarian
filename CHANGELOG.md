@@ -1,5 +1,13 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Menü „Ansicht“: Farbschema Dunkel/Hell und Sprache Deutsch/English lassen sich im Betrieb umschalten und bleiben gespeichert. Projekt, Undo-Verlauf, Auswahl, Eingaben und MIDI-Einstellungen bleiben dabei erhalten; während einer MIDI-Operation ist das Umschalten gesperrt.
+- Mausrad und Pfeiltasten wählen in der Matrix den vorherigen oder nächsten Patch aus. Sie verschieben und senden nichts.
+- Das Mausrad verstellt keine Auswahlfelder mehr; bisher konnte es unbemerkt MIDI-Port oder Device-ID ändern.
+- `Strg`-Tastenkürzel funktionieren auch bei aktiver Feststelltaste.
+- Statusleiste und Übertragungsstatus bleiben auch bei kleiner Fenstergröße sichtbar.
+
 ## 0.4.2 – 2026-07-22
 
 - Alle MIDI-Aktionen verwenden einen gemeinsamen threadsicheren Operationsmanager mit eindeutiger Job-ID; Preview, Banktransfer, Porttest und Portrefresh können sich nicht mehr überschneiden.
