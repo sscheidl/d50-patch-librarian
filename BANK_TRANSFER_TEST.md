@@ -31,6 +31,26 @@ erste Test am realen Gerät darf nur mit gesicherter Bank erfolgen.
 5. Nach Abschluss mehrere Patchplätze einschließlich 1-1, 1-8, 8-1 und 8-8 prüfen.
 6. Bank erneut vom D-50 empfangen und bytegenau mit der gesendeten Bank vergleichen.
 
+## Geführter Test per Skript
+
+`scripts/hardware_session.py` führt die Schritte einzeln aus und schreibt jedes Ergebnis nach
+`.work/hardware-test-<Datum>/protokoll.txt`:
+
+| Befehl | Wirkung |
+| --- | --- |
+| `ports` | Ports auflisten und testweise öffnen; sendet nichts |
+| `listen --in …` | eingehende Noten anzeigen, um Eingang und Kanal zu bestimmen; sendet nichts |
+| `receive --in … --out … --name backup-1` | Bank per B.Dump empfangen, als `.syx` und `.d50proj` speichern |
+| `compare a.syx b.syx` | zwei Banken byteweise vergleichen und abweichende Slots nennen |
+| `readback --in … --out …` | Temporary-Patch per RQ1 lesen (nur lesend) |
+| `preview … --slot 1-5 --ja` | Patch in den Temporary-Bereich senden, optional mit Rücklesen |
+| `send-bank … --backup … --sha256 … --ja` | komplette Bank per B.Load senden |
+
+Schreibende Befehle brauchen `--ja`. `send-bank` verlangt zusätzlich eine vom selben Gerät
+empfangene Sicherung und die ersten 12 Zeichen der SHA-256 der zu sendenden Datei; das Protokoll
+nennt vor dem Senden jeden Slot, der von der Sicherung abweicht. Eine vorhandene Sicherung wird nie
+überschrieben.
+
 ## Abbruchkriterien
 
 - RJC oder wiederholtes ERR vom D-50
